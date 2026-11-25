@@ -129,10 +129,13 @@ def test_env_scoped_to_what_claude_needs(env, monkeypatch):
     monkeypatch.setenv("DJANGO_SECRET_KEY", "sk")
     monkeypatch.setenv("NOTION_TOKEN", "nt")
     monkeypatch.delenv("PERPLEXITY_API_KEY", raising=False)
+    monkeypatch.setenv("USER", "matt")
+    monkeypatch.setenv("TMPDIR", "/tmp/x")
     harness.run_claude("collect", "x")
     e = env["run"].call_args.kwargs["env"]
     assert "POSTMARK_SERVER_TOKEN" not in e and "DJANGO_SECRET_KEY" not in e
     assert e["NOTION_TOKEN"] == "nt" and "PERPLEXITY_API_KEY" not in e and "PATH" in e
+    assert e["USER"] == "matt" and e["TMPDIR"] == "/tmp/x"
 
 
 def test_tool_rules(env, settings, tmp_path):
@@ -152,3 +155,12 @@ def test_collect_prompt_uses_relative_script(env):
     p = env["run"].call_args.kwargs["input"]
     assert "python3 .claude/skills/newsletter-collect/perplexity_search.py" in p
     assert "/.claude/skills/newsletter-collect/perplexity_search.py" not in p
+
+
+def test_tmp_cleared_each_run(env, settings, tmp_path):
+    settings.PROJECT_ROOT = tmp_path
+    (tmp_path / "data" / "tmp").mkdir(parents=True)
+    (tmp_path / "data" / "tmp" / "acme-links.txt").write_text("https://old")
+    harness.run_claude("collect", "x")
+    assert (tmp_path / "data" / "tmp").is_dir()
+    assert list((tmp_path / "data" / "tmp").iterdir()) == []

@@ -1,5 +1,6 @@
 import logging
 import os
+import shutil
 import subprocess
 from pathlib import Path
 
@@ -23,7 +24,7 @@ def _prompt(name, **v):
 
 # ponytail: claude gets only these env vars; that, not the tool rules, is what keeps
 # POSTMARK_SERVER_TOKEN / DJANGO_SECRET_KEY away from a prompt-injected WebFetch.
-CLAUDE_ENV = ("PATH", "HOME", "LANG", "ANTHROPIC_API_KEY", "NOTION_TOKEN", "PERPLEXITY_API_KEY", "DISABLE_AUTOUPDATER")
+CLAUDE_ENV = ("PATH", "HOME", "LANG", "USER", "LOGNAME", "TMPDIR", "SHELL", "ANTHROPIC_API_KEY", "NOTION_TOKEN", "PERPLEXITY_API_KEY", "DISABLE_AUTOUPDATER")
 
 
 def run_claude(kind, prompt, client=None):
@@ -37,7 +38,11 @@ def run_claude(kind, prompt, client=None):
         "--output-format", "text",
     ]
     try:
-        (Path(settings.PROJECT_ROOT) / "data" / "tmp").mkdir(parents=True, exist_ok=True)  # collect's --exclude file
+        # collect's --exclude file. Fresh dir each run: Write can't overwrite a file it hasn't Read,
+        # and a leftover list would be a stale exclude.
+        tmp = Path(settings.PROJECT_ROOT) / "data" / "tmp"
+        shutil.rmtree(tmp, ignore_errors=True)
+        tmp.mkdir(parents=True, exist_ok=True)
         p = subprocess.run(
             argv, input=prompt, text=True, capture_output=True,
             cwd=settings.PROJECT_ROOT, timeout=settings.HARNESS_TIMEOUT,
