@@ -19,7 +19,7 @@ If there is no page id (manual use), stop and say that drafts are now created vi
 
 ## Steps
 
-1. **Clients.** Fetch the NewsBot page. Each child page that contains a database is a client. If a client name was given, process only that client.
+1. **Clients.** Fetch the NewsBot page. A client is a page under NewsBot that contains an articles database. The Newsletters database is not a client and must be ignored. If a client name was given, process only that client.
 
 2. For each client:
 
@@ -41,7 +41,7 @@ If there is no page id (manual use), stop and say that drafts are now created vi
 
    f. **Write.** The letter is from the author described in `author.md` to the client's leadership. The reader is a current customer who already knows what Matt does, and Matt is its trusted advisor, so the letter does not sell and does not pressure: no loss aversion, no "you're behind". The articles show what the client's market and its own clients are doing; the letter suggests what the client could do about it ("maybe we should do this") so it gets better at helping those clients succeed. Start with the Welcome section from `template.md`. Pick the edition's theme and sort the Reviewed articles into body and "other things I saw" as `template.md` describes; every Reviewed article appears in one or the other. Follow `template.md` and `formatting-rules.md` in this folder for the shape, and the house style for every sentence. Then run the AI-slop pass at the end of `writing-rules.md` and the pre-post gate at the end of `content-guidelines.md` (only the voice, Circle and condition items; skip the rest), and fix what fails. Open each row's Link to get the facts; if a page cannot be opened, write only from its Summary. Do not add stories, statistics or quotes that are not in the articles, facts about the client that are not in its Profile, or claims about the author that are not in `author.md`.
 
-   g. **Save.** Write the letter into the body of the given page, welcome paragraph first and without a "Subject:" line, and set that page's Subject property. Do not create a subpage, and do not change Title, Client, Send at or Status.
+   g. **Save.** Write the letter into the body of the given page, welcome paragraph first and without a "Subject:" line, and set that page's Subject property. Do not create a subpage, and do not change Title, Client, Send at or Status. Write only paragraphs and bulleted list items, with bold, italic and links; no headings, numbered lists, quotes, dividers, code, tables or nested bullets, because anything else makes the send fail.
 
    h. **Mark used.** Only after the page is saved, set Status to `Shared` on the rows the draft used.
 

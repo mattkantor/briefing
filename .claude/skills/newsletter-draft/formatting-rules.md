@@ -1,8 +1,8 @@
 # Formatting and voice rules
 
 ## Voice
-Matt's house style governs the voice. It lives outside this project and the draft skill reads it every run:
-`voice/CLAUDE.md`, `voice/house-style/writing-rules.md`, `voice/chef/voice-fingerprint.md`, `voice/house-style/content-guidelines.md`.
+Matt's house style governs the voice. It lives in `voice/` in this project and the draft skill reads it every run:
+`voice/CLAUDE.md`, `voice/house-style/writing-rules.md`, `voice/chef/voice-fingerprint.md`, `voice/house-style/content-guidelines.md`, `voice/offers/positioning.md`.
 Where anything in this file or `template.md` disagrees with those, they win.
 
 What this letter adds:
@@ -15,7 +15,7 @@ What this letter adds:
 - The belief ladder, urgency rules and polarity fence in `content-guidelines.md` are for public content aimed at prospects. Do not use them on a client in these letters.
 
 ## Form
-- Flowing paragraphs. No bullet points, no numbered lists, no section headings in the body. The one exception is the "other things I saw" list at the bottom, which is a plain list of links.
+- Flowing paragraphs. No bullet points, no numbered lists, no section headings in the body. The one exception is the "other things I saw" list at the bottom, which is a bulleted list of links.
 - 350 to 500 words, not counting the list of links at the bottom.
 - Link each article inline, on the words that describe it. No "Source" labels. Articles that fit the theme are linked in the body; the rest go in the list at the bottom.
 - At most one bolded phrase, and only if it is the central question.

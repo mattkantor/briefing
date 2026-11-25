@@ -27,6 +27,6 @@ Never bend the theme to squeeze an article in, and never leave an approved artic
 
 **Close**: one or two sentences. Which idea Matt would start with, and an offer to sketch it or a "tell me what I'm missing". No pitch.
 
-**Other things I saw**: after the close, the line "Here's a couple other things I saw that looked interesting." followed by every approved article that didn't fit the theme, as a short list: the link on a plain description of the piece, and at most a few words of why it caught Matt's eye. No commentary beyond that. Leave the section out if every article fit the theme.
+**Other things I saw**: after the close, the line "Here's a couple other things I saw that looked interesting." followed by every approved article that didn't fit the theme, as a short bulleted list: the link on a plain description of the piece, and at most a few words of why it caught Matt's eye. No commentary beyond that. Leave the section out if every article fit the theme.
 
 **Sign-off**: from `author.md`, including the one-line reminder of what Matt does.

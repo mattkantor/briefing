@@ -8,15 +8,15 @@ NewsBot
 ├── Becht                    (client page)
 │   ├── Profile              (text on the page, optional)
 │   ├── Refining AI & Digital Articles      (articles database)
-│   ├── Newsletters              (database, one row per edition)
 │   └── (old format: draft subpages, e.g. Newsletter — 2026-11-23)
+├── Newsletters              (database, one row per edition)
 ├── Mosaic
 │   └── AI in Agency Production Articles
 └── PerformLine: Digital Media Compliance Articles
     └── Compliance Articles
 ```
 
-A client is any page directly under NewsBot that contains a database. Adding a client means adding a page with a copy of the articles database.
+A client is a page under NewsBot that contains an articles database. The Newsletters database is not a client and must be ignored. Adding a client means adding a page with a copy of the articles database.
 
 ## Articles database (one per client)
 
