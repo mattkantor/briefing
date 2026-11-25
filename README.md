@@ -10,4 +10,6 @@ Local Django + Huey newsletter app.
     uv run python manage.py runserver        # admin at /admin/
     uv run python manage.py run_huey         # worker, separate terminal
 
+`.env` needs `DJANGO_SECRET_KEY` (or `DEBUG=true` for local dev), otherwise Django refuses to start.
+
 Tests: `uv run pytest`

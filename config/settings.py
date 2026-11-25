@@ -1,16 +1,21 @@
 import os
 from pathlib import Path
 
+from django.core.exceptions import ImproperlyConfigured
 from dotenv import load_dotenv
 from huey import SqliteHuey
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 load_dotenv(PROJECT_ROOT / ".env")
 
-# ponytail: dev fallback so tests run with no .env; prod must set DJANGO_SECRET_KEY.
-SECRET_KEY = os.environ.get("DJANGO_SECRET_KEY") or "dev-insecure"
 DEBUG = os.environ.get("DEBUG", "").lower() == "true"
-ALLOWED_HOSTS = os.environ.get("ALLOWED_HOSTS", "localhost").split(",")
+# ponytail: insecure key only under DEBUG; anything else must set DJANGO_SECRET_KEY.
+SECRET_KEY = os.environ.get("DJANGO_SECRET_KEY") or ("dev-insecure" if DEBUG else None)
+if not SECRET_KEY:
+    raise ImproperlyConfigured("Set DJANGO_SECRET_KEY (or DEBUG=true for local dev)")
+ALLOWED_HOSTS = [
+    h.strip() for h in (os.environ.get("ALLOWED_HOSTS") or "localhost").split(",") if h.strip()
+]
 
 DATA_DIR = Path(os.environ.get("DATA_DIR") or PROJECT_ROOT / "data")
 DATA_DIR.mkdir(parents=True, exist_ok=True)
@@ -18,7 +23,7 @@ DATA_DIR.mkdir(parents=True, exist_ok=True)
 SEND_ENABLED = os.environ.get("SEND_ENABLED", "").lower() == "true"
 TEST_TO = os.environ.get("TEST_TO", "")
 FROM_EMAIL = os.environ.get("FROM_EMAIL", "")
-FROM_NAME = os.environ.get("FROM_NAME", "Matt Kantor")
+FROM_NAME = os.environ.get("FROM_NAME") or "Matt Kantor"
 NOTION_TOKEN = os.environ.get("NOTION_TOKEN", "")
 NOTION_NEWSLETTERS_DB = os.environ.get("NOTION_NEWSLETTERS_DB", "")
 POSTMARK_SERVER_TOKEN = os.environ.get("POSTMARK_SERVER_TOKEN", "")
