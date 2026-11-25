@@ -16,11 +16,20 @@ def _notion(edition, props):
         logger.exception("could not update Notion row for edition %s", edition.pk)
 
 
+def send_blocked():
+    """Why no email may go out right now, or "" if sending is allowed."""
+    if not settings.SEND_ENABLED:
+        return "SEND_ENABLED is off"
+    if not (settings.POSTMARK_SERVER_TOKEN and settings.FROM_EMAIL):
+        return "POSTMARK_SERVER_TOKEN or FROM_EMAIL is empty"
+    return ""
+
+
 def send_due(now=None):
     """Send every approved, due edition. Returns how many were sent (sent or partial)."""
     now = now or timezone.now()
-    if settings.SEND_ENABLED and not (settings.POSTMARK_SERVER_TOKEN and settings.FROM_EMAIL):
-        logger.error("SEND_ENABLED is on but POSTMARK_SERVER_TOKEN or FROM_EMAIL is empty; sending nothing")
+    if settings.SEND_ENABLED and send_blocked():
+        logger.error("%s; sending nothing", send_blocked())
         return 0
     count = 0
     due = Edition.objects.filter(status="awaiting_approval", send_at__lte=now, notion_page_id__isnull=False)
@@ -75,13 +84,15 @@ def _send(d):
 def _finish(edition):
     n = edition.delivery_set.exclude(status="sent").count()
     edition.status = "partial" if n else "sent"
-    edition.sent_at = timezone.now()
-    edition.save(update_fields=["status", "sent_at"])
-    _notion(edition, {
+    props = {
         "Status": notion.select_prop("Sent"),
-        "Sent at": notion.date_prop(edition.sent_at),
         "Send error": notion.text_prop(f"{n} deliveries failed") if n else {"rich_text": []},
-    })
+    }
+    if edition.sent_at is None:  # a retry keeps the original send time
+        edition.sent_at = timezone.now()
+        props["Sent at"] = notion.date_prop(edition.sent_at)
+    edition.save(update_fields=["status", "sent_at"])
+    _notion(edition, props)
 
 
 def deliver(edition):
@@ -94,12 +105,21 @@ def deliver(edition):
 
 def retry_failed(edition):
     """Resend failed Deliveries from the snapshot. Pending ones are never retried."""
+    blocked = send_blocked()
+    if blocked:
+        logger.warning("not retrying edition %s: %s", edition.pk, blocked)
+        return 0
     edition.refresh_from_db()  # status and snapshot from the row, not a stale object
     if edition.status not in ("sent", "partial"):
         return 0
     failed = list(edition.delivery_set.filter(status="failed", recipient__active=True).select_related("recipient"))
-    if not failed:
-        return 0
-    n = sum(_send(d) for d in failed)
-    _finish(edition)
+    n = 0
+    for d in failed:
+        # claim the row: a concurrent retry that already took it is skipped; a crash leaves it pending
+        if Delivery.objects.filter(pk=d.pk, status="failed").update(status="pending") != 1:
+            continue
+        d.status = "pending"
+        n += _send(d)
+    if failed:
+        _finish(edition)
     return n

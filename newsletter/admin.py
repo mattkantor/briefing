@@ -85,6 +85,10 @@ class EditionAdmin(admin.ModelAdmin):
 
     @admin.action(description="Retry failed deliveries")
     def retry_failed_deliveries(self, request, queryset):
+        blocked = sending.send_blocked()
+        if blocked:
+            self.message_user(request, f"Nothing retried: {blocked}", messages.WARNING)
+            return
         n = sum(sending.retry_failed(e) for e in queryset)
         self.message_user(request, f"{n} failed deliveries resent")
 

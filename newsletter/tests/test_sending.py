@@ -303,3 +303,68 @@ def test_postmark_send_email(settings):
     with patch("newsletter.postmark.httpx.post", return_value=httpx.Response(200, json={"ErrorCode": 406, "Message": "inactive"}, request=req)):
         with pytest.raises(postmark.PostmarkRejected, match="inactive"):
             postmark.send_email("a@x.com", "S", "h", "h")
+
+
+def fail_a(m):
+    m.send.side_effect = lambda to, *a: (_ for _ in ()).throw(postmark.PostmarkRejected("x")) if to == "a@x.com" else "id"
+
+
+@pytest.mark.parametrize("off", ["SEND_ENABLED", "POSTMARK_SERVER_TOKEN", "FROM_EMAIL"])
+def test_retry_blocked_when_sending_off(ed, m, settings, off):
+    fail_a(m)
+    sending.send_due()
+    m.send.reset_mock()
+    m.update_page.reset_mock()
+    setattr(settings, off, False if off == "SEND_ENABLED" else "")
+    assert sending.retry_failed(ed) == 0
+    m.send.assert_not_called()
+    m.update_page.assert_not_called()
+    assert Delivery.objects.get(recipient__email="a@x.com").status == "failed"
+
+
+def test_admin_retry_warns_when_sending_off(ed, m, settings):
+    fail_a(m)
+    sending.send_due()
+    m.send.reset_mock()
+    settings.SEND_ENABLED = False
+    admin_ = EditionAdmin(Edition, None)
+    with patch.object(admin_, "message_user") as mu:
+        admin_.retry_failed_deliveries(RequestFactory().post("/"), Edition.objects.all())
+    m.send.assert_not_called()
+    assert "SEND_ENABLED is off" in mu.call_args.args[1]
+
+
+def test_retry_skips_row_claimed_by_other_runner(ed, m):
+    m.send.side_effect = lambda to, *a: (_ for _ in ()).throw(postmark.PostmarkRejected("x"))
+    sending.send_due()
+    m.send.reset_mock()
+    m.send.side_effect = lambda to, *a: "id"
+    real = Delivery.objects.filter
+
+    def racing_filter(*a, **kw):
+        # the other runner claims b's row between our read of the failed list and our claim
+        if kw.get("status") == "failed" and "pk" in kw:
+            Delivery.objects.filter(recipient__email="b@x.com").update(status="pending")
+        return real(*a, **kw)
+    with patch.object(Delivery.objects, "filter", side_effect=racing_filter):
+        assert sending.retry_failed(ed) == 1
+    assert recipients(m) == ["a@x.com"]
+
+
+def test_retry_keeps_original_sent_at(ed, m):
+    fail_a(m)
+    sending.send_due()
+    ed.refresh_from_db()
+    first = ed.sent_at
+    m.send.side_effect = lambda to, *a: "id"
+    sending.retry_failed(ed)
+    ed.refresh_from_db()
+    assert ed.sent_at == first and ed.status == "sent"
+    assert "Sent at" not in last_props(m)
+
+
+def test_claimed_elsewhere_skipped(ed, m):
+    Edition.objects.filter(pk=ed.pk).update(status="sending")
+    assert sending.send_due() == 0
+    m.send.assert_not_called()
+    m.update_page.assert_not_called()
