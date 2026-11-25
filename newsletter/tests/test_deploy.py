@@ -43,3 +43,9 @@ def test_backup_script_keeps_newest_14(tmp_path):
     subprocess.run(["sh", ROOT / "deploy/backup.sh"], check=True, env={"DATA_DIR": str(tmp_path), "PATH": "/usr/bin:/bin:/usr/local/bin:/opt/homebrew/bin"})
     kept = sorted(p.name for p in (tmp_path / "backups").iterdir())
     assert len(kept) == 14 and "db-2026-01-01.sqlite3" not in kept and "db-2026-01-20.sqlite3" in kept
+
+
+def test_worker_flushes_stale_locks():
+    # a SIGTERM mid-run leaves Huey's lock (no TTL); -f clears it on start or the task never runs again
+    cmd = re.search(r"command: (python manage.py run_huey.*)", (ROOT / "compose.yaml").read_text()).group(1)
+    assert "-f" in cmd.split()
