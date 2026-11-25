@@ -1,0 +1,10 @@
+.env
+.claude/skills/newsletter-collect/.env
+data/
+db.sqlite3*
+huey.db*
+.venv/
+__pycache__/
+staticfiles/
+.superpowers/
+.claude/settings.local.json

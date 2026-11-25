@@ -1,0 +1,61 @@
+# Notion structure
+
+Everything lives under the **NewsBot** page:
+https://app.notion.com/p/41ec10dcabba809084b8e30f7e6d4dde
+
+```
+NewsBot
+├── Becht                    (client page)
+│   ├── Profile              (text on the page, optional)
+│   ├── Refining AI & Digital Articles      (articles database)
+│   └── Newsletter — 2026-11-23             (draft subpages, one per issue)
+├── Mosaic
+│   └── AI in Agency Production Articles
+└── PerformLine: Digital Media Compliance Articles
+    └── Compliance Articles
+```
+
+A client is any page directly under NewsBot that contains a database. Adding a client means adding a page with a copy of the articles database.
+
+## Articles database (one per client)
+
+| Property | Type | Used for |
+|---|---|---|
+| Title | Title | Headline, or first ~80 characters of an X post |
+| Link | URL | The article or post. Also the key for "already seen" |
+| Source | Text | Publication name, or `X — @handle` |
+| Summary | Text | One or two sentences: what happened |
+| Published | Date | |
+| Category | Select | The client's topics. Options differ per client |
+| Status | Select | `New` → `Reviewed` → `Shared` |
+| Added | Created time | Automatic |
+
+### What Status means
+
+- **New** — collected, waiting for you.
+- **Reviewed** — you approved it for the next newsletter. This is the "tick".
+- **Shared** — it has been used in a newsletter. Set by the draft skill. Never covered again.
+
+Rows you don't want simply stay `New`; they are never re-added because their Link is already present.
+
+## Client profile (optional text on the client page)
+
+The skills take the client's topics from the Category options and the industry from the page and database titles. To sharpen results, add a section like this above the database:
+
+```
+## Profile
+Industry: oil refining and petrochemicals
+Audience: refinery engineers and operations leaders
+Journals: hydrocarbonprocessing.com, ogj.com
+Blocked domains: example.com
+```
+
+Journals are domains Perplexity should search specifically (max 20).
+
+## Who writes rows
+
+- The Claude collect skill (news, periodicals, trade journals via Perplexity).
+- "OG Researcher", a Grok bot that adds rows to the client databases directly, at any time.
+- The user, by hand.
+
+Notion cannot enforce unique Links, so every writer must check the existing Links before adding a row.

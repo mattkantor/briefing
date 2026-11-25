@@ -1,0 +1,30 @@
+# Letter template
+
+The newsletter is a casual note from Matt (see `author.md`) to the leadership of one client company. The reader is a current customer and Matt is their trusted advisor. He is not trying to convert them. The articles show what is happening in the client's market; they make the case on their own. Matt's part is "hey, maybe we should do this": ideas for how the client could do better for its own clients.
+
+It is not a news digest. Never list the articles one by one with a summary each.
+
+## Theme first
+
+Every edition has one theme. Before writing, look at all the approved articles and pick the theme that the strongest group of them shares. Then sort every approved article into one of two piles:
+
+- **Fits the theme**: goes in the body, as evidence.
+- **Doesn't fit**: goes at the bottom, in the "other things I saw" section.
+
+Never bend the theme to squeeze an article in, and never leave an approved article out: if it isn't in the body, it's at the bottom.
+
+## Shape
+
+**Subject**: the idea or the opportunity, said plainly. Not a headline from an article, and not a warning.
+
+**Opening**: one or two sentences, straight in. No warm-up about why the topic matters.
+
+**The evidence**: two or three short paragraphs that tell the articles as a connected story. Link each article inline where it is mentioned. Give the concrete facts (who, what, numbers) and let them speak. Do not add commentary about the client being behind, late or at risk.
+
+**What we could do**: the heart of the letter. Two or three concrete ideas the client could try, each tied to something in the articles, phrased as suggestions ("maybe we should", "what if we", "I'd try"). "We" here means Matt and the client's team. Small enough to start, specific enough to picture. Build on what the client already does well, using its Profile.
+
+**Close**: one or two sentences. Which idea Matt would start with, and an offer to sketch it or a "tell me what I'm missing". No pitch.
+
+**Other things I saw**: after the close, the line "Here's a couple other things I saw that looked interesting." followed by every approved article that didn't fit the theme, as a short list: the link on a plain description of the piece, and at most a few words of why it caught Matt's eye. No commentary beyond that. Leave the section out if every article fit the theme.
+
+**Sign-off**: from `author.md`, including the one-line reminder of what Matt does.
