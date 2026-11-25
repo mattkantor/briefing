@@ -17,7 +17,9 @@ Never bend the theme to squeeze an article in, and never leave an approved artic
 
 **Subject**: the idea or the opportunity, said plainly. Not a headline from an article, and not a warning.
 
-**Opening**: one or two sentences, straight in. No warm-up about why the topic matters.
+**Welcome**: two to four sentences, a personal hello from Matt in his voice (from the voice files) that leads into the theme. It reads like the start of an email to people he knows, not a LinkedIn post: no hook line, no one-sentence-per-line layout, no hashtags or calls to action. Facts only from this edition's articles, the Profile and `author.md`. Nothing invented about what Matt has been doing, no selling, no other client named.
+
+**Opening**: the first sentence or two after the Welcome, straight in. No warm-up about why the topic matters.
 
 **The evidence**: two or three short paragraphs that tell the articles as a connected story. Link each article inline where it is mentioned. Give the concrete facts (who, what, numbers) and let them speak. Do not add commentary about the client being behind, late or at risk.
 

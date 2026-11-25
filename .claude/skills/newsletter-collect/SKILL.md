@@ -5,7 +5,7 @@ description: Weekly newsletter collection. For each client page under the NewsBo
 
 # Newsletter collect
 
-Runs unattended. Uses the Notion connector and `perplexity_search.py` in this folder. The Notion structure is described in `notion-schema.md` at the project root. A Grok bot called "OG Researcher" also adds rows to the same databases directly, at any time, including X posts; this skill does not search X. Treat its rows like any other existing row: never edit or delete them, and never add a row whose Link one of them already has.
+Runs unattended. Uses the Notion MCP tools and `perplexity_search.py` in this folder. The Notion structure is described in `notion-schema.md` at the project root. A Grok bot called "OG Researcher" also adds rows to the same databases directly, at any time, including X posts; this skill does not search X. Treat its rows like any other existing row: never edit or delete them, and never add a row whose Link one of them already has.
 
 NewsBot page: `41ec10dcabba809084b8e30f7e6d4dde`
 

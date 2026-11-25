@@ -8,7 +8,8 @@ NewsBot
 ├── Becht                    (client page)
 │   ├── Profile              (text on the page, optional)
 │   ├── Refining AI & Digital Articles      (articles database)
-│   └── Newsletter — 2026-11-23             (draft subpages, one per issue)
+│   ├── Newsletters              (database, one row per edition)
+│   └── (old format: draft subpages, e.g. Newsletter — 2026-11-23)
 ├── Mosaic
 │   └── AI in Agency Production Articles
 └── PerformLine: Digital Media Compliance Articles
@@ -37,6 +38,22 @@ A client is any page directly under NewsBot that contains a database. Adding a c
 - **Shared** — it has been used in a newsletter. Set by the draft skill. Never covered again.
 
 Rows you don't want simply stay `New`; they are never re-added because their Link is already present.
+
+## Newsletters database
+
+One database under NewsBot. Django creates each row before drafting starts. The page body is the letter (welcome paragraph first), without the "Subject:" line. Draft subpages under client pages are the old format: kept, but no longer created.
+
+| Property | Type | Written by |
+|---|---|---|
+| Title | title | Django (`Newsletter · YYYY-MM-DD`) |
+| Client | select (one option per client) | Django |
+| Send at | date | Django (mirror of the Edition's send_at, so Matt can see it) |
+| Subject | text | draft skill; Matt may edit |
+| Status | select: Drafting, Draft, Approved, Sent, Failed | Django sets Drafting, Draft, Sent, Failed; Matt sets Approved |
+| Sent at | date | Django |
+| Send error | text | Django |
+
+The send time is changed in Django admin only. The Notion integration needs access to this database and to each client's articles database.
 
 ## Client profile (optional text on the client page)
 
