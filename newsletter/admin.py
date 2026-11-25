@@ -107,13 +107,14 @@ class RecipientDeliveryInline(admin.TabularInline):
 
 @admin.register(Recipient)
 class RecipientAdmin(admin.ModelAdmin):
+    """Recipients with deliveries can't be deleted (send history); untick active instead."""
     list_display = ("email", "name", "client", "active")
     list_filter = ("client", "active")
     inlines = [RecipientDeliveryInline]
 
 
 @admin.register(Delivery)
-class DeliveryAdmin(admin.ModelAdmin):
+class DeliveryAdmin(ReadOnly, admin.ModelAdmin):  # a pending flipped to failed would be resent
     list_display = ("edition", "recipient", "status", "sent_at")
     list_filter = ("status",)
 

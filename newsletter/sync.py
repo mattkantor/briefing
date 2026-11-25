@@ -64,15 +64,12 @@ def sync_editions():
                 defaults=dict(notion_url=row.get("url", ""), title=_text(row, "Title")),
             )
             continue
-        e.notion_url = row.get("url", "")
-        e.title = _text(row, "Title")
-        e.notion_status = _select(row, "Status")
-        fields = ["notion_url", "title", "notion_status"]
-        if e.status not in FROZEN:  # once claimed, subject is the send snapshot
-            e.subject = _text(row, "Subject")
-            fields.append("subject")
-        e.save(update_fields=fields)
-        if e.status in FROZEN:
+        # write by filter, never e.save(): send_due may claim the row after we loaded it
+        Edition.objects.filter(pk=e.pk).update(
+            notion_url=row.get("url", ""), title=_text(row, "Title"), notion_status=_select(row, "Status"),
+        )
+        # once claimed, subject and articles are the send snapshot
+        if not Edition.objects.filter(pk=e.pk).exclude(status__in=FROZEN).update(subject=_text(row, "Subject")):
             continue
         try:
             urls = render.links(notion.get_blocks(row["id"]))

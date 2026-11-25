@@ -368,3 +368,10 @@ def test_claimed_elsewhere_skipped(ed, m):
     assert sending.send_due() == 0
     m.send.assert_not_called()
     m.update_page.assert_not_called()
+
+
+@pytest.mark.parametrize("code,exc", [(503, httpx.TransportError), (422, postmark.PostmarkRejected)])
+def test_postmark_5xx_is_unknown_4xx_rejected(settings, code, exc):
+    resp = httpx.Response(code, text="err", request=httpx.Request("POST", postmark.BASE + "/email"))
+    with patch("newsletter.postmark.httpx.post", return_value=resp), pytest.raises(exc):
+        postmark.send_email("a@b.co", "s", "<p>h</p>", "h")

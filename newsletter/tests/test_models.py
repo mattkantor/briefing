@@ -46,3 +46,10 @@ def test_next_send_at():
     c = Client(send_weekday=1, send_time=time(9))
     assert next_send_at(c, datetime(2026, 11, 27, 8, tzinfo=TZ)) == datetime(2026, 12, 1, 9, tzinfo=TZ)
     assert next_send_at(c, datetime(2026, 12, 1, 9, tzinfo=TZ)) == datetime(2026, 12, 8, 9, tzinfo=TZ)
+
+
+def test_recipient_with_deliveries_cannot_be_deleted(client_):
+    from django.db.models import ProtectedError
+    _, _, r = _delivery(client_)
+    with pytest.raises(ProtectedError):
+        r.delete()

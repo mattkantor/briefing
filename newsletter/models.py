@@ -82,7 +82,10 @@ class Delivery(models.Model):
         FAILED = "failed"
 
     edition = models.ForeignKey(Edition, on_delete=models.CASCADE)
-    recipient = models.ForeignKey(Recipient, on_delete=models.CASCADE)
+    recipient = models.ForeignKey(
+        Recipient, on_delete=models.PROTECT,
+        help_text="A recipient with deliveries can't be deleted (send history); deactivate them instead.",
+    )
     status = models.CharField(max_length=10, choices=Status.choices, default=Status.PENDING)
     postmark_id = models.CharField(max_length=100, blank=True)
     error = models.TextField(blank=True)

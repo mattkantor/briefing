@@ -134,3 +134,21 @@ def test_sent_edition_subject_frozen(client_, settings):
         sync.sync_editions()
     e.refresh_from_db()
     assert e.subject == "Sent subject"
+
+
+def test_subject_kept_if_claimed_mid_sync(client_, settings):
+    # send_due claims the edition after sync loaded it: the stale object must not overwrite the snapshot
+    settings.NOTION_NEWSLETTERS_DB = "nl"
+    e = mk_edition(client_, status="awaiting_approval")
+    real = sync._select
+
+    def claim_then_select(row, name):
+        Edition.objects.filter(pk=e.pk).update(status="sending", subject="Snapshot")
+        return real(row, name)
+
+    with patch("newsletter.sync.notion.query_database", return_value=[ed_row("e1", subject="Edited", status="Approved")]), \
+            patch("newsletter.sync._select", side_effect=claim_then_select), \
+            patch("newsletter.sync.notion.get_blocks", return_value=[]):
+        sync.sync_editions()
+    e.refresh_from_db()
+    assert e.subject == "Snapshot" and e.notion_status == "Approved" and e.status == "sending"

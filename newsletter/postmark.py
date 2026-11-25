@@ -13,7 +13,11 @@ def _headers():
 
 
 def send_email(to, subject, html, text):
-    """Send one message; returns the Postmark MessageID. Network/timeout errors raise httpx.TransportError."""
+    """Send one message; returns the Postmark MessageID.
+
+    Network/timeout errors and 5xx raise httpx.TransportError (outcome unknown: the Delivery stays
+    pending); 4xx and API error codes raise PostmarkRejected (safe to retry).
+    """
     r = httpx.post(BASE + "/email", headers=_headers(), timeout=30, json={
         "From": f"{settings.FROM_NAME} <{settings.FROM_EMAIL}>",
         "To": to,
@@ -24,6 +28,8 @@ def send_email(to, subject, html, text):
         "TrackLinks": "HtmlAndText",
         "MessageStream": "outbound",
     })
+    if r.is_server_error:  # Postmark may have accepted it before failing
+        raise httpx.TransportError(f"{r.status_code}: {r.text}")
     if not r.is_success:
         raise PostmarkRejected(f"{r.status_code}: {r.text}")
     data = r.json()
