@@ -14,6 +14,7 @@ RUN uv sync --frozen --no-dev --no-install-project
 COPY . .
 RUN DJANGO_SECRET_KEY=build python manage.py collectstatic --noinput
 
-RUN useradd -m -d /data/home app && mkdir -p /data/backups && chown -R app:app /data
+# /app/data/tmp: collect's scratch file (claude may only Write under ./data/tmp); not on the volume
+RUN useradd -m -d /data/home app && mkdir -p /data/backups /app/data/tmp && chown -R app:app /data /app/data
 USER app
 ENTRYPOINT ["/app/deploy/entrypoint.sh"]

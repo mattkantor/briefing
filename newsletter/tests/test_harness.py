@@ -83,9 +83,10 @@ def test_never_skips_permissions(client_, env):
 
 def test_prompt_portable(client_, env, settings):
     settings.PROJECT_ROOT = "/app"
-    harness.draft_client(client_)
-    p = env["run"].call_args.kwargs["input"]
-    assert "/app" in p and "/Users/" not in p and "AI-Second-Brain" not in p
+    for name in ("draft.md", "collect.md"):
+        p = harness._prompt(name, client="Acme", page_id="p1")
+        assert "/app" in p and "/Users/" not in p and "AI-Second-Brain" not in p
+
 
 
 def test_timeout_and_missing_binary(env):
@@ -121,3 +122,33 @@ def test_oserror_finishes_run(env):
     env["run"].side_effect = PermissionError("denied")
     r = harness.run_claude("collect", "x")
     assert r.exit_code == -1 and r.finished and "denied" in r.output
+
+
+def test_env_scoped_to_what_claude_needs(env, monkeypatch):
+    monkeypatch.setenv("POSTMARK_SERVER_TOKEN", "pm")
+    monkeypatch.setenv("DJANGO_SECRET_KEY", "sk")
+    monkeypatch.setenv("NOTION_TOKEN", "nt")
+    monkeypatch.delenv("PERPLEXITY_API_KEY", raising=False)
+    harness.run_claude("collect", "x")
+    e = env["run"].call_args.kwargs["env"]
+    assert "POSTMARK_SERVER_TOKEN" not in e and "DJANGO_SECRET_KEY" not in e
+    assert e["NOTION_TOKEN"] == "nt" and "PERPLEXITY_API_KEY" not in e and "PATH" in e
+
+
+def test_tool_rules(env, settings, tmp_path):
+    settings.PROJECT_ROOT = tmp_path
+    harness.run_claude("collect", "x")
+    argv = env["run"].call_args.args[0]
+    allowed = argv[argv.index("--allowedTools") + 1].split(",")
+    denied = argv[argv.index("--disallowedTools") + 1].split(",")
+    assert "Read" not in allowed and "Read(./.claude/**)" in allowed
+    assert "Write(./data/tmp/**)" in allowed
+    assert {"Read(./.env)", "Read(**/.env)"} <= set(denied)
+    assert (tmp_path / "data" / "tmp").is_dir()
+
+
+def test_collect_prompt_uses_relative_script(env):
+    harness.collect()
+    p = env["run"].call_args.kwargs["input"]
+    assert "python3 .claude/skills/newsletter-collect/perplexity_search.py" in p
+    assert "/.claude/skills/newsletter-collect/perplexity_search.py" not in p

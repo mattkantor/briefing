@@ -1,4 +1,5 @@
 import logging
+import os
 import subprocess
 from pathlib import Path
 
@@ -20,6 +21,11 @@ def _prompt(name, **v):
     return t.replace("{reader_notes}", v.get("reader_notes", ""))
 
 
+# ponytail: claude gets only these env vars; that, not the tool rules, is what keeps
+# POSTMARK_SERVER_TOKEN / DJANGO_SECRET_KEY away from a prompt-injected WebFetch.
+CLAUDE_ENV = ("PATH", "HOME", "LANG", "ANTHROPIC_API_KEY", "NOTION_TOKEN", "PERPLEXITY_API_KEY", "DISABLE_AUTOUPDATER")
+
+
 def run_claude(kind, prompt, client=None):
     run = Run.objects.create(kind=kind, client=client)
     argv = [
@@ -27,12 +33,15 @@ def run_claude(kind, prompt, client=None):
         "--mcp-config", str(Path(settings.PROJECT_ROOT) / ".mcp.json"),
         "--strict-mcp-config",
         "--allowedTools", ",".join(settings.HARNESS_ALLOWED_TOOLS),
+        "--disallowedTools", ",".join(settings.HARNESS_DISALLOWED_TOOLS),
         "--output-format", "text",
     ]
     try:
+        (Path(settings.PROJECT_ROOT) / "data" / "tmp").mkdir(parents=True, exist_ok=True)  # collect's --exclude file
         p = subprocess.run(
             argv, input=prompt, text=True, capture_output=True,
             cwd=settings.PROJECT_ROOT, timeout=settings.HARNESS_TIMEOUT,
+            env={k: os.environ[k] for k in CLAUDE_ENV if k in os.environ},
         )
         run.exit_code, run.output = p.returncode, (p.stdout or "") + (p.stderr or "")
     except subprocess.TimeoutExpired as e:

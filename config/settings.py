@@ -29,25 +29,34 @@ NOTION_NEWSLETTERS_DB = os.environ.get("NOTION_NEWSLETTERS_DB", "")
 POSTMARK_SERVER_TOKEN = os.environ.get("POSTMARK_SERVER_TOKEN", "")
 
 HARNESS_TIMEOUT = 3600
+# Tool names: "API-" + operationId from the OpenAPI spec bundled in @notionhq/notion-mcp-server@2.6.1
+# (scripts/notion-openapi.json). 2.x queries data sources, not databases.
 HARNESS_ALLOWED_TOOLS = [
     *(
-        f"mcp__notion__{t}"
+        f"mcp__notion__API-{t}"
         for t in (
-            "API-post-search",
-            "API-retrieve-a-page",
-            "API-get-block-children",
-            "API-patch-block-children",
-            "API-patch-page",
-            "API-post-database-query",
-            "API-post-page",
-            "API-retrieve-a-database",
+            "post-search",
+            "retrieve-a-page",
+            "retrieve-a-database",
+            "retrieve-a-data-source",
+            "query-data-source",
+            "get-block-children",
+            "patch-block-children",
+            "patch-page",
+            "post-page",
         )
     ),
-    "Read",
+    # cwd is PROJECT_ROOT; Read only what the skills need, never .env
+    "Read(./.claude/**)",
+    "Read(./voice/**)",
+    "Read(./notion-schema.md)",
+    "Read(./prompts/**)",
+    "Write(./data/tmp/**)",
     "Glob",
     "WebFetch",
     "Bash(python3 .claude/skills/newsletter-collect/perplexity_search.py:*)",
 ]
+HARNESS_DISALLOWED_TOOLS = ["Read(./.env)", "Read(**/.env)"]
 
 INSTALLED_APPS = [
     "django.contrib.admin",
@@ -93,7 +102,7 @@ DATABASES = {
     "default": {
         "ENGINE": "django.db.backends.sqlite3",
         "NAME": DATA_DIR / "db.sqlite3",
-        "OPTIONS": {"timeout": 20},  # wait out writer locks under 4 worker threads
+        "OPTIONS": {"timeout": 20, "transaction_mode": "IMMEDIATE"},  # wait out writer locks under 4 worker threads
     }
 }
 HUEY = SqliteHuey(filename=str(DATA_DIR / "huey.db"))
