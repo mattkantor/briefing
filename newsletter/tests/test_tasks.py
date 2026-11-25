@@ -69,3 +69,57 @@ def test_before_anchor_uses_previous_week():
     # Mon 07:00 anchors to the previous Monday, which a success then satisfies
     run("collect", at(16, 8, 5))
     assert not tasks.collect_due(at(23, 7))
+
+
+def test_dst_week_anchor():
+    # fall-back was Sun 2026-11-01; Mon 09:00 EST anchors to Mon 08:00 EST
+    a = tasks._anchor(datetime(2026, 11, 2, 9, tzinfo=TZ), 0)
+    assert (a.day, a.hour, a.utcoffset()) == (2, 8, timedelta(hours=-5))
+    run("collect", at(2, 8, 5))
+    assert not tasks.collect_due(datetime(2026, 11, 2, 9, tzinfo=TZ))
+
+
+def test_inactive_client_not_drafted(monkeypatch):
+    Client.objects.create(name="Off", active=False)
+    on = Client.objects.create(name="On")
+    seen = []
+    monkeypatch.setattr(tasks.harness, "draft_client", seen.append)
+    monkeypatch.setattr(tasks, "draft_due", lambda c, now=None: True)
+    tasks.draft_task.call_local()
+    assert seen == [on]
+
+
+def test_draft_exception_recorded_and_capped(monkeypatch):
+    c = Client.objects.create(name="C")
+
+    def boom(client):
+        raise RuntimeError("notion down")
+
+    monkeypatch.setattr(tasks.harness, "draft_client", boom)
+    monkeypatch.setattr(tasks, "_anchor", lambda now, wd: at(1, 0))  # anchor before the runs
+    for _ in range(3):
+        assert tasks.draft_due(c)
+        tasks.draft_task.call_local()
+    assert Run.objects.filter(kind="draft", client=c, exit_code=-1).count() == 3
+    assert not tasks.draft_due(c)
+
+
+def test_collect_exception_recorded(monkeypatch):
+    def boom():
+        raise RuntimeError("x")
+
+    monkeypatch.setattr(tasks.harness, "collect", boom)
+    monkeypatch.setattr(tasks, "collect_due", lambda now=None: True)
+    with pytest.raises(RuntimeError):
+        tasks.collect_task.call_local()
+    assert Run.objects.filter(kind="collect", exit_code=-1).count() == 1
+
+
+def test_locked_is_quiet(monkeypatch):
+    from huey.exceptions import TaskLockedException
+
+    def locked():
+        raise TaskLockedException("held")
+
+    monkeypatch.setattr(tasks.events, "fetch_events", locked)
+    tasks.events_task.call_local()  # must not raise

@@ -1,9 +1,11 @@
 import logging
+from functools import wraps
 from datetime import timedelta
 
 from django.db.models import Q
 from django.utils import timezone
 from huey import crontab
+from huey.exceptions import TaskLockedException
 from huey.contrib.djhuey import db_periodic_task, lock_task
 
 from . import events, harness, sending, sync
@@ -39,37 +41,63 @@ def draft_due(client, now=None):
     return _due(runs, _anchor(now or timezone.now(), 4), ok)
 
 
+def _failed(kind, e, client=None):
+    # a crash before the harness wrote its own Run must still count toward the attempt cap
+    Run.objects.create(kind=kind, client=client, finished=timezone.now(), exit_code=-1,
+                       output=f"{kind}_task exception: {type(e).__name__}")
+
+
+def _quiet_if_locked(fn):
+    @wraps(fn)
+    def wrapper():
+        try:
+            return fn()
+        except TaskLockedException:
+            logger.info("%s skipped: previous run still holds the lock", fn.__name__)
+    return wrapper
+
+
 @db_periodic_task(crontab(minute="0"))
+@_quiet_if_locked
 @lock_task("collect")
 def collect_task():
     if collect_due():
-        harness.collect()
+        try:
+            harness.collect()
+        except Exception as e:
+            _failed("collect", e)
+            raise
 
 
 @db_periodic_task(crontab(minute="0"))
+@_quiet_if_locked
 @lock_task("draft")
 def draft_task():
     for client in Client.objects.filter(active=True):
         try:
             if draft_due(client):
                 harness.draft_client(client)
-        except Exception:
+        except Exception as e:
             logger.exception("draft failed for client %s (%s)", client.pk, client.name)
+            _failed("draft", e, client)
 
 
 @db_periodic_task(crontab(minute="*/15"))
+@_quiet_if_locked
 @lock_task("sync")
 def sync_task():
     sync.sync_all()
 
 
 @db_periodic_task(crontab(minute="*/5"))
+@_quiet_if_locked
 @lock_task("send")
 def send_task():
     sending.send_due()
 
 
 @db_periodic_task(crontab(minute="30"))
+@_quiet_if_locked
 @lock_task("events")
 def events_task():
     events.fetch_events()
