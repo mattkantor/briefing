@@ -10,7 +10,7 @@ from .sync import sync_all, sync_articles
 
 
 def _prompt(name, **values):
-    text = (Path(settings.PROJECT_ROOT) / "prompts" / name).read_text()
+    text = (Path(__file__).resolve().parent.parent / "prompts" / name).read_text()
     # reader_notes last so user-entered text is never re-scanned for placeholders
     for k in ("project_root", "client", "page_id", "reader_notes"):
         if k == "project_root":
