@@ -1,3 +1,142 @@
-from django.db import models
+from datetime import datetime, time, timedelta
 
-# Create your models here.
+from django.db import models
+from django.utils import timezone
+
+
+class Client(models.Model):
+    name = models.CharField(max_length=200)
+    notion_page_id = models.CharField(max_length=64, blank=True)
+    articles_db_id = models.CharField(max_length=64, blank=True)
+    notion_option = models.CharField(max_length=200, blank=True)
+    send_weekday = models.IntegerField(default=1)  # 0=Mon
+    send_time = models.TimeField(default=time(9))
+    active = models.BooleanField(default=True)
+
+    def __str__(self):
+        return self.name
+
+
+class Recipient(models.Model):
+    client = models.ForeignKey(Client, on_delete=models.CASCADE)
+    name = models.CharField(max_length=200, blank=True)
+    email = models.EmailField()
+    reader_notes = models.TextField(blank=True)
+    active = models.BooleanField(default=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["client", "email"], name="uniq_recipient_client_email")]
+
+    def __str__(self):
+        return self.email
+
+
+class Article(models.Model):
+    client = models.ForeignKey(Client, on_delete=models.CASCADE)
+    notion_page_id = models.CharField(max_length=64, unique=True)
+    notion_url = models.URLField(max_length=1000, blank=True)
+    title = models.CharField(max_length=500, blank=True)
+    link = models.URLField(max_length=2000, blank=True)
+    source = models.CharField(max_length=200, blank=True)
+    summary = models.TextField(blank=True)
+    category = models.CharField(max_length=200, blank=True)
+    published = models.DateField(null=True, blank=True)
+    notion_status = models.CharField(max_length=50, blank=True)  # New, Reviewed, Shared
+    last_synced = models.DateTimeField(null=True, blank=True)
+    missing_in_notion = models.BooleanField(default=False)
+
+    def __str__(self):
+        return self.title
+
+
+class Edition(models.Model):
+    class Status(models.TextChoices):
+        DRAFTING = "drafting"
+        DRAFT_FAILED = "draft_failed"
+        AWAITING_APPROVAL = "awaiting_approval"
+        SENDING = "sending"
+        SENT = "sent"
+        PARTIAL = "partial"
+
+    client = models.ForeignKey(Client, on_delete=models.CASCADE)
+    notion_page_id = models.CharField(max_length=64, unique=True, null=True, blank=True)
+    notion_url = models.URLField(max_length=1000, blank=True)
+    title = models.CharField(max_length=500, blank=True)
+    subject = models.CharField(max_length=500, blank=True)
+    notion_status = models.CharField(max_length=50, blank=True)  # Drafting, Draft, Approved, Sent, Failed
+    send_at = models.DateTimeField()
+    status = models.CharField(max_length=20, choices=Status.choices, default=Status.DRAFTING)
+    articles = models.ManyToManyField(Article, blank=True)
+    html = models.TextField(blank=True)
+    text = models.TextField(blank=True)
+    sent_at = models.DateTimeField(null=True, blank=True)
+
+    def __str__(self):
+        return self.title or f"Edition {self.pk}"
+
+
+class Delivery(models.Model):
+    class Status(models.TextChoices):
+        PENDING = "pending"
+        SENT = "sent"
+        FAILED = "failed"
+
+    edition = models.ForeignKey(Edition, on_delete=models.CASCADE)
+    recipient = models.ForeignKey(Recipient, on_delete=models.CASCADE)
+    status = models.CharField(max_length=10, choices=Status.choices, default=Status.PENDING)
+    postmark_id = models.CharField(max_length=100, blank=True)
+    error = models.TextField(blank=True)
+    sent_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        verbose_name_plural = "deliveries"
+        constraints = [models.UniqueConstraint(fields=["edition", "recipient"], name="uniq_delivery")]
+
+    def __str__(self):
+        return f"{self.edition_id} -> {self.recipient}"
+
+
+class Event(models.Model):
+    class Type(models.TextChoices):
+        DELIVERED = "delivered"
+        OPEN = "open"
+        CLICK = "click"
+        BOUNCE = "bounce"
+
+    delivery = models.ForeignKey(Delivery, on_delete=models.CASCADE)
+    type = models.CharField(max_length=10, choices=Type.choices)
+    url = models.URLField(max_length=2000, blank=True)
+    occurred_at = models.DateTimeField()
+    postmark_key = models.CharField(max_length=200, unique=True)
+
+
+class Run(models.Model):
+    class Kind(models.TextChoices):
+        COLLECT = "collect"
+        DRAFT = "draft"
+
+    kind = models.CharField(max_length=10, choices=Kind.choices)
+    client = models.ForeignKey(Client, null=True, blank=True, on_delete=models.SET_NULL)
+    started = models.DateTimeField(default=timezone.now)
+    finished = models.DateTimeField(null=True, blank=True)
+    exit_code = models.IntegerField(null=True, blank=True)
+    output = models.TextField(blank=True)
+
+
+class UnmatchedNotionRow(models.Model):
+    notion_page_id = models.CharField(max_length=64, unique=True)
+    notion_url = models.URLField(max_length=1000, blank=True)
+    title = models.CharField(max_length=500, blank=True)
+    seen_at = models.DateTimeField(default=timezone.now)
+
+
+def next_send_at(client, now):
+    """Next send_weekday at send_time strictly after now, in local time."""
+    now = timezone.localtime(now)
+    days = (client.send_weekday - now.weekday()) % 7
+    # combine in the local zone; day arithmetic on the date keeps wall-clock time across DST
+    d = now.date() + timedelta(days=days)
+    cand = datetime.combine(d, client.send_time, tzinfo=now.tzinfo)
+    if cand <= now:
+        cand = datetime.combine(d + timedelta(days=7), client.send_time, tzinfo=now.tzinfo)
+    return cand
