@@ -101,3 +101,23 @@ def test_collect_syncs(env):
     r = harness.collect()
     assert r.exit_code == 0
     env["sync_all"].assert_called_once()
+
+
+def test_get_blocks_raising_fails(client_, env):
+    env["blocks"].side_effect = RuntimeError("notion down")
+    e = harness.draft_client(client_)
+    assert e.status == "draft_failed"
+    assert "RuntimeError: notion down" in env["update"].call_args.args[1]["Send error"]["rich_text"][0]["text"]["content"]
+
+
+def test_update_page_raising_on_failure_still_fails(client_, env):
+    env["run"].return_value = subprocess.CompletedProcess([], 1, stdout="", stderr="")
+    env["update"].side_effect = RuntimeError("nope")
+    assert harness.draft_client(client_).status == "draft_failed"
+    assert Edition.objects.get().status == "draft_failed"
+
+
+def test_oserror_finishes_run(env):
+    env["run"].side_effect = PermissionError("denied")
+    r = harness.run_claude("collect", "x")
+    assert r.exit_code == -1 and r.finished and "denied" in r.output

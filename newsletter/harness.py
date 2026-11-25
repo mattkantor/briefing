@@ -1,3 +1,4 @@
+import logging
 import subprocess
 from pathlib import Path
 
@@ -8,16 +9,15 @@ from . import notion
 from .models import Article, Edition, Run, next_send_at
 from .sync import sync_all, sync_articles
 
+logger = logging.getLogger(__name__)
 
-def _prompt(name, **values):
-    text = (Path(__file__).resolve().parent.parent / "prompts" / name).read_text()
-    # reader_notes last so user-entered text is never re-scanned for placeholders
-    for k in ("project_root", "client", "page_id", "reader_notes"):
-        if k == "project_root":
-            text = text.replace("{project_root}", str(settings.PROJECT_ROOT))
-        elif k in values:
-            text = text.replace("{%s}" % k, values[k])
-    return text
+
+def _prompt(name, **v):
+    t = (Path(__file__).resolve().parent.parent / "prompts" / name).read_text()
+    t = t.replace("{project_root}", str(settings.PROJECT_ROOT))
+    t = t.replace("{client}", v.get("client", "")).replace("{page_id}", v.get("page_id", ""))
+    # reader_notes last so user-entered text is never rescanned for placeholders
+    return t.replace("{reader_notes}", v.get("reader_notes", ""))
 
 
 def run_claude(kind, prompt, client=None):
@@ -40,10 +40,11 @@ def run_claude(kind, prompt, client=None):
         err = e.stderr or b""
         dec = lambda b: b.decode(errors="replace") if isinstance(b, bytes) else (b or "")
         run.exit_code, run.output = -1, dec(out) + dec(err) + "\ntimed out"
-    except FileNotFoundError as e:
-        run.exit_code, run.output = -1, str(e)
-    run.finished = timezone.now()
-    run.save()
+    except Exception as e:  # FileNotFoundError (no claude), PermissionError, ...
+        run.exit_code, run.output = -1, repr(e)
+    finally:
+        run.finished = timezone.now()
+        run.save()
     return run
 
 
@@ -81,15 +82,26 @@ def draft_client(client):
         title=title, send_at=send_at, status=Edition.Status.DRAFTING,
     )
     prompt = _prompt("draft.md", client=client.name, page_id=page["id"], reader_notes=reader_notes(client))
-    run = run_claude("draft", prompt, client)
-    if run.exit_code == 0 and notion.get_blocks(page["id"]):
-        notion.update_page(page["id"], {"Status": notion.select_prop("Draft")})
-        edition.status = Edition.Status.AWAITING_APPROVAL
-        edition.save(update_fields=["status"])
-        sync_all()
-    else:
-        err = f"draft failed: exit {run.exit_code}" if run.exit_code != 0 else "draft failed: empty page"
-        notion.update_page(page["id"], {"Status": notion.select_prop("Failed"), "Send error": notion.text_prop(err)})
+    err = ""
+    try:
+        run = run_claude("draft", prompt, client)
+        if run.exit_code != 0:
+            err = f"draft failed: exit {run.exit_code}"
+        elif not notion.get_blocks(page["id"]):
+            err = "draft failed: empty page"
+        else:
+            notion.update_page(page["id"], {"Status": notion.select_prop("Draft")})
+    except Exception as e:
+        err = f"draft failed: {type(e).__name__}: {e}"
+    if err:
         edition.status = Edition.Status.DRAFT_FAILED
         edition.save(update_fields=["status"])
+        try:
+            notion.update_page(page["id"], {"Status": notion.select_prop("Failed"), "Send error": notion.text_prop(err)})
+        except Exception:
+            logger.exception("could not mark Notion row Failed for %s", page["id"])
+        return edition
+    edition.status = Edition.Status.AWAITING_APPROVAL
+    edition.save(update_fields=["status"])
+    sync_all()
     return edition
