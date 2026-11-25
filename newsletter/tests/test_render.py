@@ -46,3 +46,26 @@ def test_empty_paragraphs_dropped():
 def test_links_extracted():
     blocks = [para(rt("a", "https://a.com")), bullet(rt("b", "https://b.com"), rt("c", "https://a.com"))]
     assert links(blocks) == ["https://a.com", "https://b.com"]
+
+
+def test_children_raise():
+    b = bullet(rt("a"))
+    b["has_children"] = True
+    with pytest.raises(UnsupportedBlock, match="children"):
+        render([b])
+
+
+@pytest.mark.parametrize("ann", ["code", "strikethrough", "underline"])
+def test_unsupported_annotation_raises(ann):
+    with pytest.raises(UnsupportedBlock, match=ann):
+        render([para(rt("a", **{ann: True}))])
+
+
+def test_mention_raises():
+    with pytest.raises(UnsupportedBlock, match="mention"):
+        render([para({**rt("a"), "type": "mention"})])
+
+
+def test_soft_break():
+    html, text = render([para(rt("a\nb"))])
+    assert html == "<p>a<br>b</p>" and text == "a\nb"

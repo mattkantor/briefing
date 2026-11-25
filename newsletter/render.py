@@ -9,13 +9,22 @@ def _items(block):
     t = block["type"]
     if t not in ("paragraph", "bulleted_list_item"):
         raise UnsupportedBlock(f"Unsupported Notion block type: {t}")
-    return t, block[t]["rich_text"]
+    if block.get("has_children"):
+        raise UnsupportedBlock(f"{t} with children")
+    items = block[t]["rich_text"]
+    for i in items:
+        if i.get("type", "text") != "text":
+            raise UnsupportedBlock(f"{t} with rich text type {i['type']}")
+        bad = [k for k in ("code", "strikethrough", "underline") if (i.get("annotations") or {}).get(k)]
+        if bad:
+            raise UnsupportedBlock(f"{t} with {bad[0]} annotation")
+    return t, items
 
 
 def _html(items):
     out = []
     for i in items:
-        s = escape(i["plain_text"])
+        s = escape(i["plain_text"]).replace("\n", "<br>")
         a = i.get("annotations") or {}
         if a.get("bold"):
             s = f"<strong>{s}</strong>"
