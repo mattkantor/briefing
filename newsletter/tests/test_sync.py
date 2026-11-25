@@ -123,3 +123,14 @@ def test_unmatched_row_recorded(client_, settings):
         sync.sync_editions()
         sync.sync_editions()
     assert UnmatchedNotionRow.objects.filter(notion_page_id="zzz").count() == 1
+
+
+def test_sent_edition_subject_frozen(client_, settings):
+    # the subject is part of the send snapshot; retries must not pick up later Notion edits
+    settings.NOTION_NEWSLETTERS_DB = "nl"
+    e = mk_edition(client_, status="partial")
+    Edition.objects.filter(pk=e.pk).update(subject="Sent subject")
+    with patch("newsletter.sync.notion.query_database", return_value=[ed_row("e1", subject="Edited later")]):
+        sync.sync_editions()
+    e.refresh_from_db()
+    assert e.subject == "Sent subject"

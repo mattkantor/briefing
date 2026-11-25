@@ -66,9 +66,12 @@ def sync_editions():
             continue
         e.notion_url = row.get("url", "")
         e.title = _text(row, "Title")
-        e.subject = _text(row, "Subject")
         e.notion_status = _select(row, "Status")
-        e.save(update_fields=["notion_url", "title", "subject", "notion_status"])
+        fields = ["notion_url", "title", "notion_status"]
+        if e.status not in FROZEN:  # once claimed, subject is the send snapshot
+            e.subject = _text(row, "Subject")
+            fields.append("subject")
+        e.save(update_fields=fields)
         if e.status in FROZEN:
             continue
         try:

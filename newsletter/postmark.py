@@ -1,0 +1,38 @@
+import httpx
+from django.conf import settings
+
+BASE = "https://api.postmarkapp.com"
+
+
+class PostmarkRejected(Exception):
+    pass
+
+
+def _headers():
+    return {"X-Postmark-Server-Token": settings.POSTMARK_SERVER_TOKEN, "Accept": "application/json"}
+
+
+def send_email(to, subject, html, text):
+    """Send one message; returns the Postmark MessageID. Network/timeout errors raise httpx.TransportError."""
+    r = httpx.post(BASE + "/email", headers=_headers(), timeout=30, json={
+        "From": f"{settings.FROM_NAME} <{settings.FROM_EMAIL}>",
+        "To": to,
+        "Subject": subject,
+        "HtmlBody": html,
+        "TextBody": text,
+        "TrackOpens": True,
+        "TrackLinks": "HtmlAndText",
+        "MessageStream": "outbound",
+    })
+    if not r.is_success:
+        raise PostmarkRejected(f"{r.status_code}: {r.text}")
+    data = r.json()
+    if data.get("ErrorCode", 0) != 0:
+        raise PostmarkRejected(f"{data['ErrorCode']}: {data.get('Message', '')}")
+    return data["MessageID"]
+
+
+def message_events(message_id):
+    r = httpx.get(f"{BASE}/messages/outbound/{message_id}/details", headers=_headers(), timeout=30)
+    r.raise_for_status()
+    return r.json()["MessageEvents"]

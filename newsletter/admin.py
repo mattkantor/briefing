@@ -1,6 +1,7 @@
-from django.contrib import admin
+from django.contrib import admin, messages
 from django.utils.html import format_html
 
+from . import notion, sending
 from .models import (Article, Client, Delivery, Edition, Event, Recipient,
                      UnmatchedNotionRow)
 
@@ -73,6 +74,38 @@ class EditionAdmin(admin.ModelAdmin):
 
     def has_add_permission(self, request):
         return False
+
+    def save_model(self, request, obj, form, change):
+        super().save_model(request, obj, form, change)
+        if "send_at" in form.changed_data and obj.notion_page_id:
+            try:
+                notion.update_page(obj.notion_page_id, {"Send at": notion.date_prop(obj.send_at)})
+            except Exception as e:
+                self.message_user(request, f"Send at saved here but not in Notion: {e}", messages.WARNING)
+
+    @admin.action(description="Retry failed deliveries")
+    def retry_failed_deliveries(self, request, queryset):
+        n = sum(sending.retry_failed(e) for e in queryset)
+        self.message_user(request, f"{n} failed deliveries resent")
+
+    actions = ["retry_failed_deliveries"]
+
+
+class RecipientDeliveryInline(admin.TabularInline):
+    model = Delivery
+    extra = 0
+    can_delete = False
+    fields = readonly_fields = ("edition", "status", "sent_at")
+
+    def has_add_permission(self, request, obj=None):
+        return False
+
+
+@admin.register(Recipient)
+class RecipientAdmin(admin.ModelAdmin):
+    list_display = ("email", "name", "client", "active")
+    list_filter = ("client", "active")
+    inlines = [RecipientDeliveryInline]
 
 
 @admin.register(Delivery)

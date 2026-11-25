@@ -44,6 +44,10 @@ def get_blocks(page_id):
         cursor = data["next_cursor"]
 
 
+def get_page(page_id):
+    return _req("GET", f"/pages/{page_id}")
+
+
 def create_page(db_id, properties):
     return _req("POST", "/pages", json={"parent": {"database_id": db_id}, "properties": properties})
 

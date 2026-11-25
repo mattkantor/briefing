@@ -1,0 +1,305 @@
+from datetime import timedelta
+from types import SimpleNamespace
+from unittest.mock import patch
+
+import httpx
+import pytest
+from django.core.management import CommandError, call_command
+from django.test import RequestFactory
+from django.utils import timezone
+
+from newsletter import postmark, sending
+from newsletter.admin import EditionAdmin
+from newsletter.models import Client, Delivery, Edition, Recipient
+
+pytestmark = pytest.mark.django_db
+
+
+def page(status="Approved", subject="Hello"):
+    return {"id": "p1", "properties": {
+        "Status": {"select": {"name": status}},
+        "Subject": {"rich_text": [{"plain_text": subject}]},
+    }}
+
+
+def blocks(word="Hi"):
+    return [{"type": "paragraph", "paragraph": {"rich_text": [{"type": "text", "plain_text": word, "annotations": {}}]}}]
+
+
+@pytest.fixture
+def ed():
+    c = Client.objects.create(name="C")
+    Recipient.objects.create(client=c, email="a@x.com")
+    Recipient.objects.create(client=c, email="b@x.com")
+    Recipient.objects.create(client=c, email="off@x.com", active=False)
+    return Edition.objects.create(client=c, notion_page_id="p1", status="awaiting_approval",
+                                  send_at=timezone.now() - timedelta(minutes=1))
+
+
+@pytest.fixture
+def m(settings):
+    settings.SEND_ENABLED = True
+    settings.POSTMARK_SERVER_TOKEN = "tok"
+    settings.FROM_EMAIL = "matt@x.com"
+    settings.TEST_TO = "test@x.com"
+    with patch("newsletter.notion.get_page", return_value=page()) as gp, \
+            patch("newsletter.notion.get_blocks", return_value=blocks()) as gb, \
+            patch("newsletter.notion.update_page") as up, \
+            patch("newsletter.postmark.send_email", side_effect=lambda to, *a: f"id-{to}") as se:
+        yield SimpleNamespace(get_page=gp, get_blocks=gb, update_page=up, send=se)
+
+
+def last_props(m):
+    return m.update_page.call_args.args[1]
+
+
+def send_error(m):
+    return last_props(m)["Send error"]["rich_text"][0]["text"]["content"]
+
+
+def recipients(m):
+    return sorted(c.args[0] for c in m.send.call_args_list)
+
+
+def test_not_before_send_at(ed, m):
+    ed.send_at = timezone.now() + timedelta(minutes=5)
+    ed.save()
+    assert sending.send_due() == 0
+    m.send.assert_not_called()
+    ed.refresh_from_db()
+    assert ed.status == "awaiting_approval"
+
+
+def test_approved_late_sends(ed, m):
+    ed.send_at = timezone.now() - timedelta(days=2)
+    ed.save()
+    assert sending.send_due() == 1
+    ed.refresh_from_db()
+    assert ed.status == "sent" and ed.sent_at
+    assert recipients(m) == ["a@x.com", "b@x.com"]
+    assert last_props(m)["Status"] == {"select": {"name": "Sent"}}
+    assert "Sent at" in last_props(m)
+    assert Delivery.objects.filter(edition=ed, status="sent").count() == 2
+    assert Delivery.objects.get(edition=ed, recipient__email="a@x.com").postmark_id == "id-a@x.com"
+
+
+@pytest.mark.parametrize("status", ["Drafting", "Draft", "Sent", "Failed"])
+def test_only_approved(ed, m, status):
+    m.get_page.return_value = page(status=status)
+    assert sending.send_due() == 0
+    m.send.assert_not_called()
+    m.update_page.assert_not_called()
+    ed.refresh_from_db()
+    assert ed.status == "awaiting_approval"
+
+
+def test_twice_sends_once(ed, m):
+    sending.send_due()
+    sending.send_due()
+    assert recipients(m) == ["a@x.com", "b@x.com"]
+
+
+def test_send_disabled_changes_nothing(ed, m, settings):
+    settings.SEND_ENABLED = False
+    assert sending.send_due() == 0
+    m.send.assert_not_called()
+    m.update_page.assert_not_called()
+    ed.refresh_from_db()
+    assert ed.status == "awaiting_approval" and not Delivery.objects.exists()
+
+
+def test_missing_config_refuses(ed, m, settings):
+    settings.POSTMARK_SERVER_TOKEN = ""
+    assert sending.send_due() == 0
+    m.get_page.assert_not_called()
+    m.send.assert_not_called()
+
+
+def test_unsupported_block_reverts(ed, m):
+    m.get_blocks.return_value = [{"type": "image", "image": {}}]
+    assert sending.send_due() == 0
+    ed.refresh_from_db()
+    assert ed.status == "awaiting_approval"
+    assert last_props(m)["Status"] == {"select": {"name": "Failed"}}
+    assert "image" in send_error(m)
+    m.send.assert_not_called()
+
+
+def test_empty_subject_fails(ed, m):
+    m.get_page.return_value = page(subject="  ")
+    sending.send_due()
+    ed.refresh_from_db()
+    assert ed.status == "awaiting_approval"
+    assert send_error(m) == "Subject is empty"
+    m.send.assert_not_called()
+
+
+def test_no_active_recipients_fails(ed, m):
+    Recipient.objects.update(active=False)
+    sending.send_due()
+    ed.refresh_from_db()
+    assert ed.status == "awaiting_approval"
+    assert send_error(m) == "No active recipients"
+    m.send.assert_not_called()
+
+
+def test_notion_error_after_claim_reverts(ed, m):
+    m.get_blocks.side_effect = httpx.ConnectError("down")
+    m.update_page.side_effect = httpx.ConnectError("down")  # Notion fully down: still reverts
+    assert sending.send_due() == 0
+    ed.refresh_from_db()
+    assert ed.status == "awaiting_approval"
+    m.send.assert_not_called()
+
+
+def test_get_page_error_skips(ed, m):
+    m.get_page.side_effect = httpx.ConnectError("down")
+    assert sending.send_due() == 0
+    ed.refresh_from_db()
+    assert ed.status == "awaiting_approval"
+    m.update_page.assert_not_called()
+
+
+def test_reapprove_after_failure_picked_up(ed, m):
+    m.get_blocks.return_value = [{"type": "image", "image": {}}]
+    sending.send_due()
+    m.get_page.return_value = page(status="Failed")
+    m.get_blocks.return_value = blocks()
+    assert sending.send_due() == 0  # still Failed in Notion: nothing
+    m.get_page.return_value = page(status="Approved")
+    assert sending.send_due() == 1
+    ed.refresh_from_db()
+    assert ed.status == "sent"
+    assert recipients(m) == ["a@x.com", "b@x.com"]
+
+
+def test_partial(ed, m):
+    def send(to, *a):
+        if to == "a@x.com":
+            raise postmark.PostmarkRejected("422: bad address")
+        return "id-b"
+    m.send.side_effect = send
+    sending.send_due()
+    ed.refresh_from_db()
+    assert ed.status == "partial"
+    a = Delivery.objects.get(recipient__email="a@x.com")
+    assert a.status == "failed" and "bad address" in a.error
+    assert Delivery.objects.get(recipient__email="b@x.com").status == "sent"
+    assert last_props(m)["Status"] == {"select": {"name": "Sent"}}
+    assert send_error(m) == "1 deliveries failed"
+
+
+def test_timeout_stays_pending(ed, m):
+    def send(to, *a):
+        if to == "a@x.com":
+            raise httpx.ReadTimeout("slow")
+        return "id-b"
+    m.send.side_effect = send
+    sending.send_due()
+    a = Delivery.objects.get(recipient__email="a@x.com")
+    assert a.status == "pending" and "slow" in a.error
+    ed.refresh_from_db()
+    assert ed.status == "partial"
+
+
+def test_unexpected_error_stays_pending(ed, m):
+    m.send.side_effect = lambda to, *a: (_ for _ in ()).throw(ValueError("weird")) if to == "a@x.com" else "id-b"
+    sending.send_due()
+    assert Delivery.objects.get(recipient__email="a@x.com").status == "pending"
+    assert Delivery.objects.get(recipient__email="b@x.com").status == "sent"
+
+
+def test_retry_only_failed(ed, m):
+    c = ed.client
+    r3 = Recipient.objects.create(client=c, email="c@x.com")
+
+    def send(to, *a):
+        if to == "a@x.com":
+            raise postmark.PostmarkRejected("500: later")
+        if to == "c@x.com":
+            raise httpx.ConnectError("net")
+        return "id-" + to
+    m.send.side_effect = send
+    sending.send_due()
+    m.send.reset_mock()
+    m.send.side_effect = lambda to, *a: "id-" + to
+    assert sending.retry_failed(ed) == 1
+    assert recipients(m) == ["a@x.com"]
+    assert Delivery.objects.get(recipient=r3).status == "pending"
+    ed.refresh_from_db()
+    assert ed.status == "partial"
+    assert send_error(m) == "1 deliveries failed"
+
+
+def test_retry_clears_partial(ed, m):
+    m.send.side_effect = lambda to, *a: (_ for _ in ()).throw(postmark.PostmarkRejected("x")) if to == "a@x.com" else "id"
+    sending.send_due()
+    m.send.side_effect = lambda to, *a: "id"
+    assert sending.retry_failed(ed) == 1
+    ed.refresh_from_db()
+    assert ed.status == "sent"
+    assert last_props(m)["Send error"] == {"rich_text": []}
+
+
+def test_retry_ignores_unsent_edition(ed, m):
+    assert sending.retry_failed(ed) == 0
+    ed.refresh_from_db()
+    assert ed.status == "awaiting_approval"
+    m.update_page.assert_not_called()
+
+
+def test_snapshot_used_on_retry(ed, m):
+    m.send.side_effect = lambda to, *a: (_ for _ in ()).throw(postmark.PostmarkRejected("x")) if to == "a@x.com" else "id"
+    sending.send_due()
+    ed.refresh_from_db()
+    assert ed.subject == "Hello" and "Hi" in ed.html and "Hi" in ed.text
+    m.get_page.return_value = page(subject="Changed")
+    m.get_blocks.return_value = blocks("Changed")
+    m.send.reset_mock()
+    m.send.side_effect = lambda to, *a: "id"
+    sending.retry_failed(ed)
+    to, subject, html, text = m.send.call_args.args
+    assert (to, subject, html, text) == ("a@x.com", "Hello", ed.html, ed.text)
+    m.get_blocks.assert_called_once()
+
+
+def test_send_test_only_test_to(ed, m):
+    call_command("send_test", str(ed.pk))
+    to, subject, html, text = m.send.call_args.args
+    assert m.send.call_count == 1 and to == "test@x.com" and subject == "[TEST] Hello" and "Hi" in html
+    assert not Delivery.objects.exists() and Edition.objects.count() == 1
+    ed.refresh_from_db()
+    assert ed.status == "awaiting_approval" and ed.html == ""
+    m.update_page.assert_not_called()
+
+
+def test_send_test_refuses_without_test_to(ed, m, settings):
+    settings.TEST_TO = ""
+    with pytest.raises(CommandError):
+        call_command("send_test", str(ed.pk))
+    m.send.assert_not_called()
+
+
+def test_admin_send_at_change_updates_notion(ed, m):
+    new = timezone.now() + timedelta(days=3)
+    ed.send_at = new
+    EditionAdmin(Edition, None).save_model(RequestFactory().post("/"), ed, SimpleNamespace(changed_data=["send_at"]), True)
+    m.update_page.assert_called_once()
+    assert m.update_page.call_args.args == ("p1", {"Send at": {"date": {"start": new.isoformat()}}})
+
+
+def test_postmark_send_email(settings):
+    settings.POSTMARK_SERVER_TOKEN, settings.FROM_EMAIL, settings.FROM_NAME = "tok", "m@x.com", "Matt"
+    req = httpx.Request("POST", "https://api.postmarkapp.com/email")
+    with patch("newsletter.postmark.httpx.post", return_value=httpx.Response(200, json={"ErrorCode": 0, "MessageID": "mid"}, request=req)) as p:
+        assert postmark.send_email("a@x.com", "S", "<p>h</p>", "h") == "mid"
+    body = p.call_args.kwargs["json"]
+    assert body["From"] == "Matt <m@x.com>" and body["To"] == "a@x.com"
+    assert body["TrackOpens"] is True and body["TrackLinks"] == "HtmlAndText" and body["MessageStream"] == "outbound"
+    assert p.call_args.kwargs["headers"]["X-Postmark-Server-Token"] == "tok"
+    with patch("newsletter.postmark.httpx.post", return_value=httpx.Response(422, text="nope", request=req)):
+        with pytest.raises(postmark.PostmarkRejected, match="422: nope"):
+            postmark.send_email("a@x.com", "S", "h", "h")
+    with patch("newsletter.postmark.httpx.post", return_value=httpx.Response(200, json={"ErrorCode": 406, "Message": "inactive"}, request=req)):
+        with pytest.raises(postmark.PostmarkRejected, match="inactive"):
+            postmark.send_email("a@x.com", "S", "h", "h")
