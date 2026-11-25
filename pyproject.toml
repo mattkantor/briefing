@@ -1,0 +1,22 @@
+[project]
+name = "newsletter"
+version = "0.1.0"
+requires-python = ">=3.13"
+dependencies = [
+    "django~=5.2",
+    "gunicorn>=27.0.1",
+    "httpx>=0.28.1",
+    "huey>=3.5.4",
+    "python-dotenv>=1.2.4",
+    "whitenoise>=6.12.0",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2.0",
+    "pytest-django>=4.14.0",
+]
+
+[tool.pytest.ini_options]
+DJANGO_SETTINGS_MODULE = "config.settings"
+testpaths = ["newsletter/tests"]

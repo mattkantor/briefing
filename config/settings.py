@@ -1,0 +1,112 @@
+import os
+from pathlib import Path
+
+from dotenv import load_dotenv
+from huey import SqliteHuey
+
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
+load_dotenv(PROJECT_ROOT / ".env")
+
+# ponytail: dev fallback so tests run with no .env; prod must set DJANGO_SECRET_KEY.
+SECRET_KEY = os.environ.get("DJANGO_SECRET_KEY") or "dev-insecure"
+DEBUG = os.environ.get("DEBUG", "").lower() == "true"
+ALLOWED_HOSTS = os.environ.get("ALLOWED_HOSTS", "localhost").split(",")
+
+DATA_DIR = Path(os.environ.get("DATA_DIR") or PROJECT_ROOT / "data")
+DATA_DIR.mkdir(parents=True, exist_ok=True)
+
+SEND_ENABLED = os.environ.get("SEND_ENABLED", "").lower() == "true"
+TEST_TO = os.environ.get("TEST_TO", "")
+FROM_EMAIL = os.environ.get("FROM_EMAIL", "")
+FROM_NAME = os.environ.get("FROM_NAME", "Matt Kantor")
+NOTION_TOKEN = os.environ.get("NOTION_TOKEN", "")
+NOTION_NEWSLETTERS_DB = os.environ.get("NOTION_NEWSLETTERS_DB", "")
+POSTMARK_SERVER_TOKEN = os.environ.get("POSTMARK_SERVER_TOKEN", "")
+
+HARNESS_TIMEOUT = 3600
+HARNESS_ALLOWED_TOOLS = [
+    *(
+        f"mcp__notion__{t}"
+        for t in (
+            "API-post-search",
+            "API-retrieve-a-page",
+            "API-get-block-children",
+            "API-patch-block-children",
+            "API-patch-page",
+            "API-post-database-query",
+            "API-post-page",
+            "API-retrieve-a-database",
+        )
+    ),
+    "Read",
+    "Glob",
+    "WebFetch",
+    "Bash(python3 .claude/skills/newsletter-collect/perplexity_search.py:*)",
+]
+
+INSTALLED_APPS = [
+    "django.contrib.admin",
+    "django.contrib.auth",
+    "django.contrib.contenttypes",
+    "django.contrib.sessions",
+    "django.contrib.messages",
+    "django.contrib.staticfiles",
+    "huey.contrib.djhuey",
+    "newsletter",
+]
+
+MIDDLEWARE = [
+    "django.middleware.security.SecurityMiddleware",
+    "whitenoise.middleware.WhiteNoiseMiddleware",
+    "django.contrib.sessions.middleware.SessionMiddleware",
+    "django.middleware.common.CommonMiddleware",
+    "django.middleware.csrf.CsrfViewMiddleware",
+    "django.contrib.auth.middleware.AuthenticationMiddleware",
+    "django.contrib.messages.middleware.MessageMiddleware",
+    "django.middleware.clickjacking.XFrameOptionsMiddleware",
+]
+
+ROOT_URLCONF = "config.urls"
+WSGI_APPLICATION = "config.wsgi.application"
+
+TEMPLATES = [
+    {
+        "BACKEND": "django.template.backends.django.DjangoTemplates",
+        "DIRS": [],
+        "APP_DIRS": True,
+        "OPTIONS": {
+            "context_processors": [
+                "django.template.context_processors.request",
+                "django.contrib.auth.context_processors.auth",
+                "django.contrib.messages.context_processors.messages",
+            ],
+        },
+    },
+]
+
+DATABASES = {
+    "default": {
+        "ENGINE": "django.db.backends.sqlite3",
+        "NAME": DATA_DIR / "db.sqlite3",
+    }
+}
+HUEY = SqliteHuey(filename=str(DATA_DIR / "huey.db"))
+
+AUTH_PASSWORD_VALIDATORS = [
+    {"NAME": f"django.contrib.auth.password_validation.{n}"}
+    for n in (
+        "UserAttributeSimilarityValidator",
+        "MinimumLengthValidator",
+        "CommonPasswordValidator",
+        "NumericPasswordValidator",
+    )
+]
+
+LANGUAGE_CODE = "en-us"
+TIME_ZONE = "America/Toronto"
+USE_I18N = True
+USE_TZ = True
+
+STATIC_URL = "static/"
+STATIC_ROOT = PROJECT_ROOT / "staticfiles"
+DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
