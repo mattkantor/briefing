@@ -1,0 +1,34 @@
+x-app: &app
+  image: newsletter
+  build: .
+  env_file: .env
+  environment:
+    DATA_DIR: /data
+  volumes:
+    - data:/data
+  restart: unless-stopped
+
+services:
+  web:
+    <<: *app
+    environment:
+      DATA_DIR: /data
+      MIGRATE: "1"
+    command: gunicorn config.wsgi -b 0.0.0.0:8000
+  worker:
+    <<: *app
+    command: python manage.py run_huey -w 4 -k thread
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    ports: ["80:80", "443:443"]
+    environment:
+      ADMIN_HOST: ${ADMIN_HOST}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+    depends_on: [web]
+
+volumes:
+  data:
+  caddy_data:

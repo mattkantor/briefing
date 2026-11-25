@@ -48,3 +48,20 @@ def test_missing_secret_key_without_debug_raises(load):
 
 def test_debug_allows_dev_key(load):
     assert load(DEBUG="true").SECRET_KEY == "dev-insecure"
+
+
+def test_production_hardening_when_not_debug(load):
+    s = load(DJANGO_SECRET_KEY="x", ALLOWED_HOSTS="a.example.com,b.example.com")
+    assert s.SECURE_PROXY_SSL_HEADER == ("HTTP_X_FORWARDED_PROTO", "https")
+    assert s.SESSION_COOKIE_SECURE and s.CSRF_COOKIE_SECURE
+    assert s.CSRF_TRUSTED_ORIGINS == ["https://a.example.com", "https://b.example.com"]
+
+
+def test_no_hardening_under_debug(load):
+    import config.settings as mod
+    vars(mod).pop("SESSION_COOKIE_SECURE", None)  # reload keeps stale attrs
+    assert not hasattr(load(DEBUG="true"), "SESSION_COOKIE_SECURE")
+
+
+def test_sqlite_timeout(load):
+    assert load(DEBUG="true").DATABASES["default"]["OPTIONS"]["timeout"] == 20

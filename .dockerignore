@@ -1,0 +1,16 @@
+.env
+.env.*
+!.env.example
+data/
+.venv/
+.git/
+.claude/skills/newsletter-collect/.env
+.claude/settings.local.json
+.superpowers/
+.pytest_cache/
+__pycache__/
+*.pyc
+staticfiles/
+db.sqlite3*
+huey.db*
+docs/

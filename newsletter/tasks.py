@@ -1,7 +1,10 @@
 import logging
+import os
+import subprocess
 from functools import wraps
 from datetime import timedelta
 
+from django.conf import settings
 from django.db.models import Q
 from django.utils import timezone
 from huey import crontab
@@ -101,3 +104,12 @@ def send_task():
 @lock_task("events")
 def events_task():
     events.fetch_events()
+
+
+# Huey crontabs run in UTC: 07:00 UTC is 03:00 Toronto in summer, 02:00 in winter.
+@db_periodic_task(crontab(hour="7", minute="0"))
+@_quiet_if_locked
+@lock_task("backup")
+def backup_task():
+    script = settings.PROJECT_ROOT / "deploy/backup.sh"
+    subprocess.run(["sh", str(script)], check=True, env={**os.environ, "DATA_DIR": str(settings.DATA_DIR)})

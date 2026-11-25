@@ -5,6 +5,7 @@ Local Django + Huey newsletter app.
 ## Run
 
     uv sync
+    npm install -g @notionhq/notion-mcp-server@2.6.1   # one-time; .mcp.json runs this binary
     cp .env.example .env && chmod 600 .env   # .env must be chmod 600
     uv run python manage.py migrate
     uv run python manage.py runserver        # admin at /admin/
