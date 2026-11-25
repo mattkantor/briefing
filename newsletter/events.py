@@ -1,3 +1,4 @@
+import hashlib
 import logging
 from datetime import datetime, timedelta, timezone as dt_tz
 
@@ -28,10 +29,15 @@ def fetch_events(now=None):
             if not kind:
                 continue
             url = ev.get("Details", {}).get("Link", "") if kind == "click" else ""
-            when = datetime.fromisoformat(ev["ReceivedAt"])
+            try:
+                when = datetime.fromisoformat(ev["ReceivedAt"])
+            except (KeyError, TypeError, ValueError):
+                logger.warning("skipping event with bad ReceivedAt for delivery %s", d.pk)
+                continue
             if when.tzinfo is None:
                 when = when.replace(tzinfo=dt_tz.utc)
-            key = f"{d.postmark_id}:{ev['Type']}:{ev['ReceivedAt']}:{url}"
+            # hashed: the URL can exceed the column's max_length
+            key = hashlib.sha256(f"{d.postmark_id}:{ev['Type']}:{ev['ReceivedAt']}:{url}".encode()).hexdigest()
             _, new = Event.objects.get_or_create(
                 postmark_key=key, defaults={"delivery": d, "type": kind, "url": url, "occurred_at": when})
             created += new
