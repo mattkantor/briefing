@@ -1,0 +1,95 @@
+import subprocess
+from pathlib import Path
+
+from django.conf import settings
+from django.utils import timezone
+
+from . import notion
+from .models import Article, Edition, Run, next_send_at
+from .sync import sync_all, sync_articles
+
+
+def _prompt(name, **values):
+    text = (Path(settings.PROJECT_ROOT) / "prompts" / name).read_text()
+    # reader_notes last so user-entered text is never re-scanned for placeholders
+    for k in ("project_root", "client", "page_id", "reader_notes"):
+        if k == "project_root":
+            text = text.replace("{project_root}", str(settings.PROJECT_ROOT))
+        elif k in values:
+            text = text.replace("{%s}" % k, values[k])
+    return text
+
+
+def run_claude(kind, prompt, client=None):
+    run = Run.objects.create(kind=kind, client=client)
+    argv = [
+        "claude", "-p",
+        "--mcp-config", str(Path(settings.PROJECT_ROOT) / ".mcp.json"),
+        "--strict-mcp-config",
+        "--allowedTools", ",".join(settings.HARNESS_ALLOWED_TOOLS),
+        "--output-format", "text",
+    ]
+    try:
+        p = subprocess.run(
+            argv, input=prompt, text=True, capture_output=True,
+            cwd=settings.PROJECT_ROOT, timeout=settings.HARNESS_TIMEOUT,
+        )
+        run.exit_code, run.output = p.returncode, (p.stdout or "") + (p.stderr or "")
+    except subprocess.TimeoutExpired as e:
+        out = e.output or b""
+        err = e.stderr or b""
+        dec = lambda b: b.decode(errors="replace") if isinstance(b, bytes) else (b or "")
+        run.exit_code, run.output = -1, dec(out) + dec(err) + "\ntimed out"
+    except FileNotFoundError as e:
+        run.exit_code, run.output = -1, str(e)
+    run.finished = timezone.now()
+    run.save()
+    return run
+
+
+def reader_notes(client):
+    notes = [
+        r.reader_notes.strip()
+        for r in client.recipient_set.filter(active=True).order_by("id")
+        if r.reader_notes.strip()
+    ]
+    return "\n".join(f"Reader {i}: {n}" for i, n in enumerate(notes, 1)) or "(none)"
+
+
+def collect():
+    run = run_claude("collect", _prompt("collect.md"))
+    sync_all()
+    return run
+
+
+def draft_client(client):
+    sync_articles(client)
+    if not Article.objects.filter(client=client, notion_status="Reviewed", missing_in_notion=False).exists():
+        Run.objects.create(kind="draft", client=client, finished=timezone.now(), output="skipped: no Reviewed articles")
+        return None
+    now = timezone.now()
+    send_at = next_send_at(client, now)
+    title = f"Newsletter · {timezone.localdate()}"
+    page = notion.create_page(settings.NOTION_NEWSLETTERS_DB, {
+        "Title": notion.title_prop(title),
+        "Client": notion.select_prop(client.notion_option),
+        "Send at": notion.date_prop(send_at),
+        "Status": notion.select_prop("Drafting"),
+    })
+    edition = Edition.objects.create(
+        client=client, notion_page_id=page["id"], notion_url=page.get("url", ""),
+        title=title, send_at=send_at, status=Edition.Status.DRAFTING,
+    )
+    prompt = _prompt("draft.md", client=client.name, page_id=page["id"], reader_notes=reader_notes(client))
+    run = run_claude("draft", prompt, client)
+    if run.exit_code == 0 and notion.get_blocks(page["id"]):
+        notion.update_page(page["id"], {"Status": notion.select_prop("Draft")})
+        edition.status = Edition.Status.AWAITING_APPROVAL
+        edition.save(update_fields=["status"])
+        sync_all()
+    else:
+        err = f"draft failed: exit {run.exit_code}" if run.exit_code != 0 else "draft failed: empty page"
+        notion.update_page(page["id"], {"Status": notion.select_prop("Failed"), "Send error": notion.text_prop(err)})
+        edition.status = Edition.Status.DRAFT_FAILED
+        edition.save(update_fields=["status"])
+    return edition
