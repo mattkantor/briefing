@@ -14,7 +14,7 @@ SECRET_KEY = os.environ.get("DJANGO_SECRET_KEY") or ("dev-insecure" if DEBUG els
 if not SECRET_KEY:
     raise ImproperlyConfigured("Set DJANGO_SECRET_KEY (or DEBUG=true for local dev)")
 ALLOWED_HOSTS = [
-    h.strip() for h in (os.environ.get("ALLOWED_HOSTS") or "localhost").split(",") if h.strip()
+    h.strip() for h in (os.environ.get("ALLOWED_HOSTS") or "localhost,127.0.0.1").split(",") if h.strip()
 ]
 
 DATA_DIR = Path(os.environ.get("DATA_DIR") or PROJECT_ROOT / "data")

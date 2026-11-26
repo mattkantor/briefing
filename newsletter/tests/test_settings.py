@@ -36,7 +36,7 @@ def test_timezone():
 
 def test_empty_env_values_use_defaults(load):
     s = load(DJANGO_SECRET_KEY="x", ALLOWED_HOSTS="", FROM_NAME="", DEBUG="", SEND_ENABLED="")
-    assert s.ALLOWED_HOSTS == ["localhost"]
+    assert s.ALLOWED_HOSTS == ["localhost", "127.0.0.1"]
     assert s.FROM_NAME == "Matt Kantor"
     assert s.DEBUG is False and s.SEND_ENABLED is False
 
