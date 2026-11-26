@@ -18,6 +18,7 @@ def _prompt(name, **v):
     t = (Path(__file__).resolve().parent.parent / "prompts" / name).read_text()
     t = t.replace("{project_root}", str(settings.PROJECT_ROOT))
     t = t.replace("{client}", v.get("client", "")).replace("{page_id}", v.get("page_id", ""))
+    t = t.replace("{shared_articles}", v.get("shared_articles", ""))
     # reader_notes last so user-entered text is never rescanned for placeholders
     return t.replace("{reader_notes}", v.get("reader_notes", ""))
 
@@ -71,6 +72,12 @@ def reader_notes(client):
     return "\n".join(f"Reader {i}: {n}" for i, n in enumerate(notes, 1)) or "(none)"
 
 
+def shared_articles(client):
+    # ponytail: Django's mirror is the do-not-repeat list; Claude's own Notion filter missed Shared rows.
+    rows = client.article_set.filter(notion_status="Shared", missing_in_notion=False).order_by("id")
+    return "\n".join(f"- {a.title} ({a.link})" for a in rows) or "(none)"
+
+
 def collect():
     run = run_claude("collect", _prompt("collect.md"))
     sync_all()
@@ -95,7 +102,8 @@ def draft_client(client):
         client=client, notion_page_id=page["id"], notion_url=page.get("url", ""),
         title=title, send_at=send_at, status=Edition.Status.DRAFTING,
     )
-    prompt = _prompt("draft.md", client=client.name, page_id=page["id"], reader_notes=reader_notes(client))
+    prompt = _prompt("draft.md", client=client.name, page_id=page["id"],
+                     shared_articles=shared_articles(client), reader_notes=reader_notes(client))
     err = ""
     try:
         run = run_claude("draft", prompt, client)

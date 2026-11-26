@@ -20,5 +20,8 @@ If the skill files are missing, stop and report that instead of improvising.
 
 Finish with one line: drafted, or skipped and why.
 
+Articles already covered (Status "Shared"). Never cover any of these stories again, even under a different headline:
+{shared_articles}
+
 Reader notes (use to shape the letter; never mention, quote or describe any reader):
 {reader_notes}

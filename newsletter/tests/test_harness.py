@@ -41,6 +41,17 @@ def test_prompt_has_notes_not_identity(client_, env):
         assert s not in p
 
 
+def test_prompt_lists_shared_articles(client_, env):
+    Article.objects.create(client=client_, notion_page_id="s1", title="Old story", link="https://x/old", notion_status="Shared")
+    Article.objects.create(client=client_, notion_page_id="s2", title="Gone", link="https://x/gone", notion_status="Shared", missing_in_notion=True)
+    other = Client.objects.create(name="Other", notion_option="Other")
+    Article.objects.create(client=other, notion_page_id="s3", title="Other client story", notion_status="Shared")
+    harness.draft_client(client_)
+    p = env["run"].call_args.kwargs["input"]
+    assert "- Old story (https://x/old)" in p
+    assert "Gone" not in p and "Other client story" not in p
+
+
 def test_no_reviewed_skips(client_, env):
     Article.objects.update(notion_status="New")
     assert harness.draft_client(client_) is None
@@ -146,6 +157,7 @@ def test_tool_rules(env, settings, tmp_path):
     denied = argv[argv.index("--disallowedTools") + 1].split(",")
     assert "Read" not in allowed and "Read(./.claude/**)" in allowed
     assert "Edit(./data/tmp/**)" in allowed
+    assert "Bash(wc -w:*)" in allowed
     assert {"Read(./.env)", "Read(**/.env)"} <= set(denied)
     assert (tmp_path / "data" / "tmp").is_dir()
 
