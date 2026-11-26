@@ -51,7 +51,7 @@ HARNESS_ALLOWED_TOOLS = [
     "Read(./voice/**)",
     "Read(./notion-schema.md)",
     "Read(./prompts/**)",
-    "Write(./data/tmp/**)",
+    "Edit(./data/tmp/**)",
     "Glob",
     "WebFetch",
     "Bash(python3 .claude/skills/newsletter-collect/perplexity_search.py:*)",

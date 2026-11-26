@@ -145,7 +145,7 @@ def test_tool_rules(env, settings, tmp_path):
     allowed = argv[argv.index("--allowedTools") + 1].split(",")
     denied = argv[argv.index("--disallowedTools") + 1].split(",")
     assert "Read" not in allowed and "Read(./.claude/**)" in allowed
-    assert "Write(./data/tmp/**)" in allowed
+    assert "Edit(./data/tmp/**)" in allowed
     assert {"Read(./.env)", "Read(**/.env)"} <= set(denied)
     assert (tmp_path / "data" / "tmp").is_dir()
 
