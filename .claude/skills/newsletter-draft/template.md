@@ -1,6 +1,6 @@
 # Letter template
 
-The newsletter is a casual note from Matt (see `author.md`) to the leadership of one client company. The reader is a current customer and Matt is their trusted advisor. He is not trying to convert them. The articles show what is happening in the client's market; they make the case on their own. Matt's part is "hey, maybe we should do this": ideas for how the client could do better for its own clients.
+The newsletter is a casual note from Matt (see `author.md`) to the leadership of one client company. The reader is a current customer and Matt is their trusted advisor. He is not trying to convert them. The articles show what is happening in the client's market; they make the case on their own. Matt's part is "hey, maybe we should do this": ideas for how the client could run its own business more profitably and efficiently, meaning how its own people do the work, price it, staff it and deliver it. The letter is about the client's own operations, not about new services or offers for its customers. A new technology may come up because it could help the client's customers, but only in a sentence, and the idea it leads to is still about how the client does its own work.
 
 It is not a news digest. Never list the articles one by one with a summary each.
 
@@ -23,7 +23,7 @@ Never bend the theme to squeeze an article in, and never leave an approved artic
 
 **The evidence**: two or three short paragraphs that tell the articles as a connected story. Link each article inline where it is mentioned. Give the concrete facts (who, what, numbers) and let them speak. Do not add commentary about the client being behind, late or at risk.
 
-**What we could do**: the heart of the letter. Two or three concrete ideas the client could try, each tied to something in the articles, phrased as suggestions ("maybe we should", "what if we", "I'd try"). "We" here means Matt and the client's team. Small enough to start, specific enough to picture. Build on what the client already does well, using its Profile.
+**What we could do**: the heart of the letter. Two or three concrete ideas for the client's own business: cutting the time or cost of how its team does the work, using its people better, pricing or scoping work so more of it is profitable, removing repeat effort. Each is tied to something in the articles, never a new service, product or offer for its customers, and don't get creative about how it helps its customers. Phrase each as a suggestion ("maybe we should", "what if we", "I'd try"). "We" here means Matt and the client's team. Small enough to start, specific enough to picture. Build on what the client already does well, using its Profile.
 
 **Close**: one or two sentences. Which idea Matt would start with, and an offer to sketch it or a "tell me what I'm missing". No pitch.
 

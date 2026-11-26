@@ -11,7 +11,7 @@ What this letter adds:
 - Casual. It should read like a note to people Matt already works with, closer to how he talks than to an article: short paragraphs, "So" and "And" openers, plain words. When in doubt, go less formal.
 - No selling anywhere in the body. The reader is a current customer. The one-line reminder of what Matt does lives under his name.
 - Trusted advisor, not persuader. No loss aversion, no fear, no urgency, no "you're behind", no "before it's too late", no pressure of any kind. The articles show the reader where the market is; never spell out the gap for them.
-- Everything points at how the client can do better. Suggest, don't warn: "maybe we should", "what if we", "I'd try".
+- Everything points at how the client can run its own business more profitably and efficiently. No new client offers or services. Suggest, don't warn: "maybe we should", "what if we", "I'd try".
 - The belief ladder, urgency rules and polarity fence in `content-guidelines.md` are for public content aimed at prospects. Do not use them on a client in these letters.
 
 ## Form
