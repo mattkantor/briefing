@@ -30,5 +30,6 @@ as the reason I can see the machinery, never as a résumé.
 - Shared history with the reader's own company comes only from that client's Notion Profile.
 
 ## Sign-off
-Matt
-I help companies work out what the next version has to be, and what's stopping it.
+Matt Kantor
+Next Version Partners
+647.993.3663
