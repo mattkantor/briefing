@@ -41,15 +41,18 @@ Rows you don't want simply stay `New`; they are never re-added because their Lin
 
 ## Newsletters database
 
-One database under NewsBot. Django creates each row before drafting starts. The page body is the letter (welcome paragraph first), without the "Subject:" line. Draft subpages under client pages are the old format: kept, but no longer created.
+One database under NewsBot, one row per monthly issue (sent the first Tuesday of the month). Django creates the row as **Planning** at the first weekly collect after the previous issue, and refreshes its Theme ideas after every collect. Fill in Theme and Intro any time before the draft runs (08:00 the Friday before the send). Leave the page body empty until then: the page body is the letter (welcome paragraph first), without the "Subject:" line. Draft subpages under client pages are the old format: kept, but no longer created.
 
 | Property | Type | Written by |
 |---|---|---|
-| Title | title | Django (`Newsletter · YYYY-MM-DD`) |
+| Title | title | Django (`Newsletter · December 2026`) |
 | Client | select (one option per client) | Django |
 | Send at | date | Django (mirror of the Edition's send_at, so Matt can see it) |
+| Theme ideas | text | Django, after each weekly collect: 2–3 suggested themes with what's trending |
+| Theme | text | Matt (optional). The draft builds the letter around it; empty = Claude picks |
+| Intro | text | Matt (optional). Put at the top of the letter word for word; blank line between paragraphs. Empty = Claude writes the welcome |
 | Subject | text | draft skill; Matt may edit |
-| Status | select: Drafting, Draft, Approved, Sent, Failed | Django sets Drafting, Draft, Sent, Failed; Matt sets Approved |
+| Status | select: Planning, Drafting, Draft, Approved, Sent, Failed | Django sets Planning, Drafting, Draft, Sent, Failed; Matt sets Approved |
 | Sent at | date | Django |
 | Send error | text | Django |
 

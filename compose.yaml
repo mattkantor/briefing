@@ -6,6 +6,7 @@ x-app: &app
   environment:
     DATA_DIR: /data
     DISABLE_AUTOUPDATER: "1"
+    SENTRY_RELEASE: ${SENTRY_RELEASE:-}
   volumes:
     - data:/data
   restart: unless-stopped
@@ -16,6 +17,7 @@ services:
     environment:
       DATA_DIR: /data
       DISABLE_AUTOUPDATER: "1"
+      SENTRY_RELEASE: ${SENTRY_RELEASE:-}
       MIGRATE: "1"
     command: gunicorn config.wsgi -b 0.0.0.0:8000
   worker:

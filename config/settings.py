@@ -9,6 +9,34 @@ PROJECT_ROOT = Path(__file__).resolve().parent.parent
 load_dotenv(PROJECT_ROOT / ".env")
 
 DEBUG = os.environ.get("DEBUG", "").lower() == "true"
+
+import sys
+
+# Sentry only where the app does real work: gunicorn (not manage.py), the dev server, the worker,
+# and the pipeline commands. Housekeeping (migrate, shell, check, ...) stays off it.
+SENTRY_COMMANDS = {"runserver", "run_huey", "collect", "draft", "send_test"}
+_command = sys.argv[1] if sys.argv[0].endswith("manage.py") and len(sys.argv) > 1 else None
+
+if os.environ.get("SENTRY_DSN") and (_command is None or _command in SENTRY_COMMANDS):
+    import logging
+
+    import sentry_sdk
+    from sentry_sdk.integrations.huey import HueyIntegration
+    from sentry_sdk.integrations.logging import LoggingIntegration
+
+    sentry_sdk.init(
+        dsn=os.environ["SENTRY_DSN"],
+        environment="development" if DEBUG else "production",
+        traces_sample_rate=1.0 if DEBUG else 0.1,
+        integrations=[
+            # logger.exception(...) is how tasks report failures they survive; make those issues too
+            LoggingIntegration(event_level=logging.ERROR),
+            # ponytail: no cron monitor while this runs on a laptop (every sleep would alert as a missed run).
+            # On a server: HueyIntegration(monitor_periodic_tasks=True,
+            #     exclude_periodic_tasks=[r".*(collect|draft|sync|events|backup)_task$"])  # free plan: 1 monitor
+            HueyIntegration(),
+        ],
+    )
 # ponytail: insecure key only under DEBUG; anything else must set DJANGO_SECRET_KEY.
 SECRET_KEY = os.environ.get("DJANGO_SECRET_KEY") or ("dev-insecure" if DEBUG else None)
 if not SECRET_KEY:
@@ -60,6 +88,7 @@ HARNESS_ALLOWED_TOOLS = [
 HARNESS_DISALLOWED_TOOLS = ["Read(./.env)", "Read(**/.env)"]
 
 INSTALLED_APPS = [
+    "unfold",  # admin theme; must come before django.contrib.admin
     "django.contrib.admin",
     "django.contrib.auth",
     "django.contrib.contenttypes",
@@ -87,7 +116,7 @@ WSGI_APPLICATION = "config.wsgi.application"
 TEMPLATES = [
     {
         "BACKEND": "django.template.backends.django.DjangoTemplates",
-        "DIRS": [],
+        "DIRS": [PROJECT_ROOT / "templates"],  # templates/admin/index.html: the dashboard
         "APP_DIRS": True,
         "OPTIONS": {
             "context_processors": [
@@ -106,6 +135,12 @@ DATABASES = {
         "OPTIONS": {"timeout": 20, "transaction_mode": "IMMEDIATE"},  # wait out writer locks under 4 worker threads
     }
 }
+UNFOLD = {
+    "SITE_TITLE": "Newsletter",
+    "SITE_HEADER": "Newsletter",
+    "DASHBOARD_CALLBACK": "newsletter.admin.dashboard_callback",
+}
+
 HUEY = SqliteHuey(filename=str(DATA_DIR / "huey.db"))
 
 AUTH_PASSWORD_VALIDATORS = [

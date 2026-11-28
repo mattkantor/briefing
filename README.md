@@ -16,6 +16,7 @@ Django + Huey newsletter app. Local on the Mac, Docker on a DigitalOcean Droplet
 - `TEST_TO`: the only address `send_test` sends to.
 - `SEND_ENABLED`: `true` to send real editions. Leave unset until the go-live gate below.
 - `ALLOWED_HOSTS`, `ADMIN_HOST`: Droplet only (the admin hostname).
+- `SENTRY_DSN`: error reporting to the Sentry project `briefing` (beets-working). Unset = Sentry off.
 - `DATA_DIR`: leave unset (local `./data`, `/data` in Docker).
 
 ## Local
@@ -40,13 +41,14 @@ Tests: `uv run pytest`
 4. `docker compose up -d --build` (web runs migrations on start; the worker runs `run_huey -w 4 -k thread -f`).
 5. `docker compose exec web python manage.py createsuperuser`
 
-Redeploy: `git pull && docker compose up -d --build`
+Redeploy: `git pull && make rebuild` (tags the Sentry release with the commit)
 
 ### Notion
 
 - Share the NewsBot page with the integration.
 - The Newsletters database sits directly under NewsBot. Its title property must be named `Title`.
-- Its `Status` select has the options Drafting, Draft, Approved, Sent, Failed.
+- Its `Status` select has the options Planning, Drafting, Draft, Approved, Sent, Failed.
+- It has text properties `Theme ideas`, `Theme` and `Intro` (see notion-schema.md).
 - Its `Client` select has one option per client, matching each Client's `notion_option` in admin.
 
 ### Go-live gate

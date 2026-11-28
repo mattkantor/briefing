@@ -9,7 +9,8 @@ class Client(models.Model):
     notion_page_id = models.CharField(max_length=64, blank=True)
     articles_db_id = models.CharField(max_length=64, blank=True)
     notion_option = models.CharField(max_length=200, blank=True)
-    send_weekday = models.IntegerField(default=1)  # 0=Mon; sends on the first one of each month
+    WEEKDAYS = [(0, "Monday"), (1, "Tuesday"), (2, "Wednesday"), (3, "Thursday"), (4, "Friday"), (5, "Saturday"), (6, "Sunday")]
+    send_weekday = models.IntegerField(default=1, choices=WEEKDAYS, help_text="Sends on the first one of each month")
     send_time = models.TimeField(default=time(9))
     active = models.BooleanField(default=True)
 
@@ -51,6 +52,7 @@ class Article(models.Model):
 
 class Edition(models.Model):
     class Status(models.TextChoices):
+        PLANNING = "planning"  # Notion row exists for Theme / Intro; not drafted yet
         DRAFTING = "drafting"
         DRAFT_FAILED = "draft_failed"
         AWAITING_APPROVAL = "awaiting_approval"
@@ -63,6 +65,8 @@ class Edition(models.Model):
     notion_url = models.URLField(max_length=1000, blank=True)
     title = models.CharField(max_length=500, blank=True)
     subject = models.CharField(max_length=500, blank=True)
+    theme = models.TextField(blank=True)  # mirror of Notion's Theme / Intro, for the admin dashboard
+    intro = models.TextField(blank=True)
     notion_status = models.CharField(max_length=50, blank=True)  # Drafting, Draft, Approved, Sent, Failed
     send_at = models.DateTimeField()
     status = models.CharField(max_length=20, choices=Status.choices, default=Status.DRAFTING)
@@ -117,6 +121,7 @@ class Run(models.Model):
     class Kind(models.TextChoices):
         COLLECT = "collect"
         DRAFT = "draft"
+        THEMES = "themes"
 
     kind = models.CharField(max_length=10, choices=Kind.choices)
     client = models.ForeignKey(Client, null=True, blank=True, on_delete=models.SET_NULL)

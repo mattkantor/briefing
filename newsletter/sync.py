@@ -67,6 +67,7 @@ def sync_editions():
         # write by filter, never e.save(): send_due may claim the row after we loaded it
         Edition.objects.filter(pk=e.pk).update(
             notion_url=row.get("url", ""), title=_text(row, "Title"), notion_status=_select(row, "Status"),
+            theme=_text(row, "Theme"), intro=_text(row, "Intro"),
         )
         # once claimed, subject and articles are the send snapshot
         if not Edition.objects.filter(pk=e.pk).exclude(status__in=FROZEN).update(subject=_text(row, "Subject")):

@@ -6,7 +6,7 @@ It is not a news digest. Never list the articles one by one with a summary each.
 
 ## Theme first
 
-Every edition has one theme. Before writing, look at all the approved articles and pick the theme that the strongest group of them shares. Then sort every approved article into one of two piles:
+Every edition has one theme. If Matt gave one, use it. Otherwise, before writing, look at all the approved articles and pick the theme that the strongest group of them shares. Then sort every approved article into one of two piles:
 
 - **Fits the theme**: goes in the body, as evidence.
 - **Doesn't fit**: goes at the bottom, in the "other things I saw" section.
@@ -17,7 +17,7 @@ Never bend the theme to squeeze an article in, and never leave an approved artic
 
 **Subject**: the idea or the opportunity, said plainly. Not a headline from an article, and not a warning.
 
-**Welcome**: two to four sentences, a personal hello from Matt in his voice (from the voice files) that leads into the theme. It reads like the start of an email to people he knows, not a LinkedIn post: no hook line, no one-sentence-per-line layout, no hashtags or calls to action. Facts only from this edition's articles, the Profile and `author.md`. Nothing invented about what Matt has been doing, no selling, no other client named.
+**Welcome**: if Matt wrote it, it is already on the page; skip this. Otherwise two to four sentences, a personal hello from Matt in his voice (from the voice files) that leads into the theme. It reads like the start of an email to people he knows, not a LinkedIn post: no hook line, no one-sentence-per-line layout, no hashtags or calls to action. Facts only from this edition's articles, the Profile and `author.md`. Nothing invented about what Matt has been doing, no selling, no other client named.
 
 **Opening**: the first sentence or two after the Welcome, straight in. No warm-up about why the topic matters.
 

@@ -43,8 +43,8 @@ draft:  ## Draft for a client: make draft CLIENT="name"
 build:  ## Build images
 	docker compose build
 
-rebuild:  ## Rebuild and restart containers
-	docker compose up -d --build
+rebuild:  ## Rebuild and restart containers (tags the Sentry release with the git commit)
+	SENTRY_RELEASE=$$(git rev-parse --short HEAD) docker compose up -d --build
 
 up:  ## Start containers
 	docker compose up -d

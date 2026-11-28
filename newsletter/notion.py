@@ -56,8 +56,21 @@ def update_page(page_id, properties):
     return _req("PATCH", f"/pages/{page_id}", json={"properties": properties})
 
 
+def append_blocks(page_id, blocks):
+    return _req("PATCH", f"/blocks/{page_id}/children", json={"children": blocks})
+
+
 def _rich(s):
-    return [{"text": {"content": s[:2000]}}]
+    # Notion caps one rich-text item at 2000 chars; longer text goes in several items
+    return [{"text": {"content": s[i:i + 2000]}} for i in range(0, max(len(s), 1), 2000)]
+
+
+def paragraph(s):
+    return {"object": "block", "type": "paragraph", "paragraph": {"rich_text": _rich(s)}}
+
+
+def block_text(block):
+    return "".join(i.get("plain_text", "") for i in (block.get(block.get("type")) or {}).get("rich_text") or [])
 
 
 def title_prop(s):

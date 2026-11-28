@@ -1,26 +1,30 @@
 import logging
 import os
+import re
 import shutil
+from datetime import timedelta
 import subprocess
 from pathlib import Path
 
 from django.conf import settings
+from django.db import models
 from django.utils import timezone
 
 from . import notion
-from .models import Article, Edition, Run, next_send_at
+from .models import Article, Client, Edition, Run, next_send_at
 from .sync import sync_all, sync_articles
 
 logger = logging.getLogger(__name__)
 
 
+PLACEHOLDERS = ("project_root", "client", "page_id", "shared_articles", "reader_notes", "theme", "intro", "articles")
+
+
 def _prompt(name, **v):
     t = (Path(__file__).resolve().parent.parent / "prompts" / name).read_text()
-    t = t.replace("{project_root}", str(settings.PROJECT_ROOT))
-    t = t.replace("{client}", v.get("client", "")).replace("{page_id}", v.get("page_id", ""))
-    t = t.replace("{shared_articles}", v.get("shared_articles", ""))
-    # reader_notes last so user-entered text is never rescanned for placeholders
-    return t.replace("{reader_notes}", v.get("reader_notes", ""))
+    v["project_root"] = str(settings.PROJECT_ROOT)
+    # one pass, so user-entered text (reader notes, theme, intro) is never rescanned for placeholders
+    return re.sub(r"\{(\w+)\}", lambda m: v.get(m[1], "") if m[1] in PLACEHOLDERS else m[0], t)
 
 
 # ponytail: claude gets only these env vars; that, not the tool rules, is what keeps
@@ -78,10 +82,85 @@ def shared_articles(client):
     return "\n".join(f"- {a.title} ({a.link})" for a in rows) or "(none)"
 
 
+def theme_articles(client, today=None):
+    # ponytail: "this month" = every Reviewed row plus New rows published in the last 35 days;
+    # New rows never leave New, so without the date cut they'd pile up forever.
+    since = (today or timezone.localdate()) - timedelta(days=35)
+    rows = client.article_set.filter(missing_in_notion=False).filter(
+        models.Q(notion_status="Reviewed") | models.Q(notion_status="New", published__gte=since)
+    ).order_by("published", "id")
+    return "\n".join(
+        f"- [{a.notion_status}] {a.published or 'no date'} | {a.source} | {a.category} | {a.title}: {a.summary}"
+        for a in rows
+    )
+
+
+def _title(send_at):
+    return f"Newsletter · {timezone.localtime(send_at):%B %Y}"
+
+
+def _props(page_id):
+    return notion.get_page(page_id).get("properties") or {}
+
+
+def planning_edition(client):
+    """The client's Planning edition for its next send, created in Notion if there is none."""
+    send_at = next_send_at(client, timezone.now())
+    # the Monday collect before a Tuesday send: that issue is already drafted, so plan the one after
+    open_ = (Edition.Status.PLANNING, Edition.Status.DRAFT_FAILED)
+    if Edition.objects.filter(client=client, send_at=send_at).exclude(status__in=open_).exists():
+        send_at = next_send_at(client, send_at)
+    e = Edition.objects.filter(client=client, status=Edition.Status.PLANNING).order_by("-id").first()
+    if e:
+        if e.send_at != send_at:  # a month with no draft (nothing Reviewed): roll it forward
+            notion.update_page(e.notion_page_id, {"Send at": notion.date_prop(send_at), "Title": notion.title_prop(_title(send_at))})
+            e.send_at, e.title = send_at, _title(send_at)
+            e.save(update_fields=["send_at", "title"])
+        return e
+    props = {
+        "Title": notion.title_prop(_title(send_at)),
+        "Client": notion.select_prop(client.notion_option),
+        "Send at": notion.date_prop(send_at),
+        "Status": notion.select_prop("Planning"),
+    }
+    # a retry after a failed draft starts a fresh page; keep the Theme and Intro Matt wrote
+    failed = Edition.objects.filter(client=client, status=Edition.Status.DRAFT_FAILED, send_at=send_at).order_by("-id").first()
+    if failed:
+        old = _props(failed.notion_page_id)
+        for k in ("Theme", "Intro"):
+            if notion.plain(old.get(k)).strip():
+                props[k] = notion.text_prop(notion.plain(old.get(k)))
+    page = notion.create_page(settings.NOTION_NEWSLETTERS_DB, props)
+    return Edition.objects.create(
+        client=client, notion_page_id=page["id"], notion_url=page.get("url", ""),
+        title=_title(send_at), send_at=send_at, status=Edition.Status.PLANNING,
+    )
+
+
+def suggest_themes(client):
+    articles = theme_articles(client)
+    if not articles or not settings.NOTION_NEWSLETTERS_DB:
+        return None
+    e = planning_edition(client)
+    run = run_claude("themes", _prompt("themes.md", client=client.name, articles=articles), client)
+    if run.exit_code == 0 and run.output.strip():
+        notion.update_page(e.notion_page_id, {"Theme ideas": notion.text_prop(run.output.strip())})
+    return run
+
+
 def collect():
     run = run_claude("collect", _prompt("collect.md"))
     sync_all()
+    for c in Client.objects.filter(active=True):
+        try:
+            suggest_themes(c)
+        except Exception:
+            logger.exception("theme ideas failed for client %s (%s)", c.pk, c.name)
     return run
+
+
+def _paragraphs(intro):
+    return [p.strip() for p in re.split(r"\n\s*\n", intro) if p.strip()]
 
 
 def draft_client(client):
@@ -89,39 +168,41 @@ def draft_client(client):
     if not Article.objects.filter(client=client, notion_status="Reviewed", missing_in_notion=False).exists():
         Run.objects.create(kind="draft", client=client, finished=timezone.now(), output="skipped: no Reviewed articles")
         return None
-    now = timezone.now()
-    send_at = next_send_at(client, now)
-    title = f"Newsletter · {timezone.localdate()}"
-    page = notion.create_page(settings.NOTION_NEWSLETTERS_DB, {
-        "Title": notion.title_prop(title),
-        "Client": notion.select_prop(client.notion_option),
-        "Send at": notion.date_prop(send_at),
-        "Status": notion.select_prop("Drafting"),
-    })
-    edition = Edition.objects.create(
-        client=client, notion_page_id=page["id"], notion_url=page.get("url", ""),
-        title=title, send_at=send_at, status=Edition.Status.DRAFTING,
-    )
-    prompt = _prompt("draft.md", client=client.name, page_id=page["id"],
-                     shared_articles=shared_articles(client), reader_notes=reader_notes(client))
+    edition = planning_edition(client)
+    page_id = edition.notion_page_id
     err = ""
     try:
+        props = _props(page_id)
+        theme, intro = notion.plain(props.get("Theme")).strip(), notion.plain(props.get("Intro")).strip()
+        notion.update_page(page_id, {"Status": notion.select_prop("Drafting")})
+        edition.status = Edition.Status.DRAFTING
+        edition.save(update_fields=["status"])
+        paras = _paragraphs(intro)
+        if paras:  # Django writes Matt's intro; Claude appends after it and must leave it alone
+            notion.append_blocks(page_id, [notion.paragraph(t) for t in paras])
+        prompt = _prompt("draft.md", client=client.name, page_id=page_id,
+                         shared_articles=shared_articles(client), reader_notes=reader_notes(client),
+                         theme=theme or "(none)", intro="\n\n".join(paras) or "(none)")
         run = run_claude("draft", prompt, client)
         if run.exit_code != 0:
             err = f"draft failed: exit {run.exit_code}"
-        elif not notion.get_blocks(page["id"]):
-            err = "draft failed: empty page"
         else:
-            notion.update_page(page["id"], {"Status": notion.select_prop("Draft")})
+            blocks = notion.get_blocks(page_id)
+            if len(blocks) <= len(paras):
+                err = "draft failed: empty page"
+            elif [notion.block_text(b).strip() for b in blocks[:len(paras)]] != paras:
+                err = "draft failed: the Intro at the top of the page was changed"
+            else:
+                notion.update_page(page_id, {"Status": notion.select_prop("Draft")})
     except Exception as e:
         err = f"draft failed: {type(e).__name__}: {e}"
     if err:
         edition.status = Edition.Status.DRAFT_FAILED
         edition.save(update_fields=["status"])
         try:
-            notion.update_page(page["id"], {"Status": notion.select_prop("Failed"), "Send error": notion.text_prop(err)})
+            notion.update_page(page_id, {"Status": notion.select_prop("Failed"), "Send error": notion.text_prop(err)})
         except Exception:
-            logger.exception("could not mark Notion row Failed for %s", page["id"])
+            logger.exception("could not mark Notion row Failed for %s", page_id)
         return edition
     edition.status = Edition.Status.AWAITING_APPROVAL
     edition.save(update_fields=["status"])
