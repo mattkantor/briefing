@@ -11,7 +11,7 @@ TZ = ZoneInfo("America/Toronto")
 
 
 def at(day, h, m=0):
-    """Nov 2026: day 23 is a Monday, 20 a Friday."""
+    """Nov 2026: day 23 is a Monday, 27 the Friday before the Dec 1 (first Tuesday) send."""
     return datetime(2026, 11, day, h, m, tzinfo=TZ)
 
 
@@ -49,20 +49,30 @@ def test_attempts_capped():
     assert not tasks.collect_due(at(23, 11))
     c = Client.objects.create(name="C")
     for h in (8, 9, 10):
-        run("draft", at(20, h, 5), exit_code=1, client=c)
-    assert not tasks.draft_due(c, at(20, 11))
+        run("draft", at(27, h, 5), exit_code=1, client=c)
+    assert not tasks.draft_due(c, at(27, 11))
 
 
 def test_draft_due_per_client():
     a, b = Client.objects.create(name="A"), Client.objects.create(name="B")
-    run("draft", at(20, 8, 5), client=a)
-    assert [tasks.draft_due(c, at(20, 9)) for c in (a, b)] == [False, True]
+    run("draft", at(27, 8, 5), client=a)
+    assert [tasks.draft_due(c, at(27, 9)) for c in (a, b)] == [False, True]
 
 
 def test_draft_skipped_counts_as_success():
     c = Client.objects.create(name="C")
-    run("draft", at(20, 8, 5), exit_code=None, client=c, output="skipped: no Reviewed articles")
-    assert not tasks.draft_due(c, at(20, 9))
+    run("draft", at(27, 8, 5), exit_code=None, client=c, output="skipped: no Reviewed articles")
+    assert not tasks.draft_due(c, at(27, 9))
+
+
+def test_draft_only_on_friday_before_monthly_send():
+    c = Client.objects.create(name="C")  # first Tuesday, 09:00
+    assert tasks.draft_anchor(c, at(10, 12)) == at(27, 8)
+    assert not tasks.draft_due(c, at(20, 9))  # an ordinary Friday
+    assert not tasks.draft_due(c, at(27, 7))  # before 08:00
+    assert tasks.draft_due(c, at(27, 8))
+    assert tasks.draft_due(c, at(30, 12))  # catch-up through Monday
+    assert not tasks.draft_due(c, datetime(2026, 12, 4, 9, tzinfo=TZ))  # after the send: next is Jan
 
 
 def test_before_anchor_uses_previous_week():
@@ -96,7 +106,7 @@ def test_draft_exception_recorded_and_capped(monkeypatch):
         raise RuntimeError("notion down")
 
     monkeypatch.setattr(tasks.harness, "draft_client", boom)
-    monkeypatch.setattr(tasks, "_anchor", lambda now, wd: at(1, 0))  # anchor before the runs
+    monkeypatch.setattr(tasks, "draft_anchor", lambda client, now: at(1, 0))  # anchor before the runs
     for _ in range(3):
         assert tasks.draft_due(c)
         tasks.draft_task.call_local()

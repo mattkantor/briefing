@@ -2,7 +2,7 @@ import logging
 import os
 import subprocess
 from functools import wraps
-from datetime import timedelta
+from datetime import datetime, time, timedelta
 
 from django.conf import settings
 from django.db.models import Q
@@ -12,7 +12,7 @@ from huey.exceptions import TaskLockedException
 from huey.contrib.djhuey import db_periodic_task, lock_task
 
 from . import events, harness, sending, sync
-from .models import Client, Run
+from .models import Client, Run, next_send_at
 
 logger = logging.getLogger(__name__)
 MAX_ATTEMPTS = 3
@@ -38,10 +38,21 @@ def collect_due(now=None):
     return _due(runs, _anchor(now or timezone.now(), 0), Q(exit_code=0))
 
 
+def draft_anchor(client, now):
+    """08:00 on the Friday before the client's next monthly send."""
+    send = timezone.localtime(next_send_at(client, now))
+    back = (send.weekday() - 4) % 7 or 7
+    return datetime.combine(send.date() - timedelta(days=back), time(8), tzinfo=send.tzinfo)
+
+
 def draft_due(client, now=None):
+    now = now or timezone.now()
+    anchor = draft_anchor(client, now)
+    if now < anchor:
+        return False
     runs = Run.objects.filter(kind="draft", client=client)
     ok = Q(exit_code=0) | Q(output__startswith="skipped")
-    return _due(runs, _anchor(now or timezone.now(), 4), ok)
+    return _due(runs, anchor, ok)
 
 
 def _failed(kind, e, client=None):

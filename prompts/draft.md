@@ -1,4 +1,4 @@
-Draft this week's newsletter for one client: {client}. Process only client {client}.
+Draft this month's newsletter for one client: {client}. Process only client {client}.
 
 The project lives in {project_root}. Read and follow {project_root}/.claude/skills/newsletter-draft/SKILL.md exactly, together with template.md, formatting-rules.md and author.md in the same folder, and {project_root}/notion-schema.md.
 

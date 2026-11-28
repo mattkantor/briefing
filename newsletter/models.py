@@ -1,4 +1,4 @@
-from datetime import datetime, time, timedelta
+from datetime import date, datetime, time, timedelta
 
 from django.db import models
 from django.utils import timezone
@@ -9,7 +9,7 @@ class Client(models.Model):
     notion_page_id = models.CharField(max_length=64, blank=True)
     articles_db_id = models.CharField(max_length=64, blank=True)
     notion_option = models.CharField(max_length=200, blank=True)
-    send_weekday = models.IntegerField(default=1)  # 0=Mon
+    send_weekday = models.IntegerField(default=1)  # 0=Mon; sends on the first one of each month
     send_time = models.TimeField(default=time(9))
     active = models.BooleanField(default=True)
 
@@ -134,12 +134,13 @@ class UnmatchedNotionRow(models.Model):
 
 
 def next_send_at(client, now):
-    """Next send_weekday at send_time strictly after now, in local time."""
+    """First send_weekday of the month at send_time, strictly after now, in local time."""
     now = timezone.localtime(now)
-    days = (client.send_weekday - now.weekday()) % 7
-    # combine in the local zone; day arithmetic on the date keeps wall-clock time across DST
-    d = now.date() + timedelta(days=days)
-    cand = datetime.combine(d, client.send_time, tzinfo=now.tzinfo)
-    if cand <= now:
-        cand = datetime.combine(d + timedelta(days=7), client.send_time, tzinfo=now.tzinfo)
-    return cand
+    y, m = now.year, now.month
+    while True:  # at most two passes: this month, then next
+        first = date(y, m, 1)
+        d = first + timedelta(days=(client.send_weekday - first.weekday()) % 7)
+        cand = datetime.combine(d, client.send_time, tzinfo=now.tzinfo)
+        if cand > now:
+            return cand
+        y, m = (y + 1, 1) if m == 12 else (y, m + 1)

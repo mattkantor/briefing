@@ -45,7 +45,12 @@ def test_event_postmark_key_unique(client_):
 def test_next_send_at():
     c = Client(send_weekday=1, send_time=time(9))
     assert next_send_at(c, datetime(2026, 11, 27, 8, tzinfo=TZ)) == datetime(2026, 12, 1, 9, tzinfo=TZ)
-    assert next_send_at(c, datetime(2026, 12, 1, 9, tzinfo=TZ)) == datetime(2026, 12, 8, 9, tzinfo=TZ)
+    # strictly after: at Dec 1 09:00 the next is Jan's first Tuesday (year rollover)
+    assert next_send_at(c, datetime(2026, 12, 1, 9, tzinfo=TZ)) == datetime(2027, 1, 5, 9, tzinfo=TZ)
+    # month starting on a Tuesday: Sep 1 2026 is one
+    assert next_send_at(c, datetime(2026, 8, 5, tzinfo=TZ)) == datetime(2026, 9, 1, 9, tzinfo=TZ)
+    # across the Mar 14 2027 DST switch: still 09:00 local
+    assert next_send_at(c, datetime(2027, 3, 3, tzinfo=TZ)) == datetime(2027, 4, 6, 9, tzinfo=TZ)
 
 
 def test_recipient_with_deliveries_cannot_be_deleted(client_):
