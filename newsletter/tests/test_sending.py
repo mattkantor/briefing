@@ -355,3 +355,25 @@ def test_send_test_refuses_undrafted(ed, m):
     with pytest.raises(CommandError, match="no letter"):
         call_command("send_test", str(ed.pk))
     m.send.assert_not_called()
+
+
+def test_render_preview(settings):
+    settings.POSTMARK_SERVER_TOKEN, settings.POSTMARK_TEMPLATE = "tok", "briefing"
+    postmark._template.cache_clear()
+    req = httpx.Request("GET", postmark.BASE)
+    tpl = httpx.Response(200, json={"Subject": "{{subject}}", "HtmlBody": "<b>{{{briefing_html}}}</b>", "TextBody": "t",
+                                    "LayoutTemplate": "base", "TemplateType": "Standard"}, request=req)
+    ok = httpx.Response(200, json={"AllContentIsValid": True, "HtmlBody": {"ContentIsValid": True, "RenderedContent": "<b>hi</b>"}}, request=req)
+    with patch("newsletter.postmark.httpx.get", return_value=tpl) as g, patch("newsletter.postmark.httpx.post", return_value=ok) as p:
+        assert postmark.render_preview({"briefing_html": "hi"}) == "<b>hi</b>"
+        postmark.render_preview({"briefing_html": "hi"})
+    assert g.call_count == 1 and g.call_args.args[0].endswith("/templates/briefing")  # cached
+    body = p.call_args.kwargs["json"]
+    assert body["HtmlBody"] == "<b>{{{briefing_html}}}</b>" and body["LayoutTemplate"] == "base"
+    assert body["TestRenderModel"] == {"briefing_html": "hi"} and p.call_args.args[0].endswith("/templates/validate")
+    bad = httpx.Response(200, json={"AllContentIsValid": False, "HtmlBody": {"ContentIsValid": False, "RenderedContent": None,
+                                    "ValidationErrors": [{"Message": "bad"}]}}, request=req)
+    with patch("newsletter.postmark.httpx.get", return_value=tpl), patch("newsletter.postmark.httpx.post", return_value=bad):
+        with pytest.raises(postmark.PostmarkRejected, match="bad"):
+            postmark.render_preview({})
+    postmark._template.cache_clear()

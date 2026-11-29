@@ -1,3 +1,5 @@
+from functools import lru_cache
+
 import httpx
 from django.conf import settings
 
@@ -41,3 +43,28 @@ def message_events(message_id):
     r = httpx.get(f"{BASE}/messages/outbound/{message_id}/details", headers=_headers(), timeout=30)
     r.raise_for_status()
     return r.json()["MessageEvents"]
+
+
+@lru_cache(maxsize=1)
+def _template():
+    # ponytail: cached for the process; a template edit in Postmark shows in the preview after a restart
+    r = httpx.get(f"{BASE}/templates/{settings.POSTMARK_TEMPLATE}", headers=_headers(), timeout=30)
+    if not r.is_success:
+        raise PostmarkRejected(f"{r.status_code}: {r.text}")
+    return r.json()
+
+
+def render_preview(model):
+    """The Briefing template rendered with `model`, exactly as Postmark would send it (HTML)."""
+    t = _template()
+    r = httpx.post(BASE + "/templates/validate", headers=_headers(), timeout=30, json={
+        "Subject": t.get("Subject") or "", "HtmlBody": t.get("HtmlBody") or "", "TextBody": t.get("TextBody") or "",
+        "LayoutTemplate": t.get("LayoutTemplate"), "TemplateType": t.get("TemplateType") or "Standard",
+        "TestRenderModel": model,
+    })
+    if not r.is_success:
+        raise PostmarkRejected(f"{r.status_code}: {r.text}")
+    html = r.json().get("HtmlBody") or {}
+    if not html.get("ContentIsValid") or html.get("RenderedContent") is None:
+        raise PostmarkRejected("; ".join(e.get("Message", "") for e in html.get("ValidationErrors") or []) or "template did not render")
+    return html["RenderedContent"]
