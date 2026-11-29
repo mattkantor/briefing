@@ -112,6 +112,17 @@ def draft_edition_task(edition_id):
         _failed("draft", ex, e.client)
 
 
+@db_task()
+@lock_task("profile")
+def research_profile_task(client_id, notes):
+    c = Client.objects.get(pk=client_id)
+    try:
+        harness.research_profile(c, notes)
+    except Exception as ex:
+        logger.exception("profile research failed for client %s", c.pk)
+        _failed("profile", ex, c)
+
+
 @db_periodic_task(crontab(minute="*/15"))
 @_quiet_if_locked
 @lock_task("sync")

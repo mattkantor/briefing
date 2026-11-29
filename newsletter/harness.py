@@ -19,7 +19,7 @@ from .sync import sync_all, sync_articles
 logger = logging.getLogger(__name__)
 
 
-PLACEHOLDERS = ("project_root", "client", "shared_articles", "reader_notes", "theme", "intro", "signoff", "articles")
+PLACEHOLDERS = ("project_root", "client", "shared_articles", "reader_notes", "theme", "intro", "signoff", "articles", "notes")
 
 
 def _prompt(name, **v):
@@ -37,6 +37,9 @@ CLAUDE_ENV = ("PATH", "HOME", "LANG", "USER", "LOGNAME", "TMPDIR", "SHELL", "ANT
 # the draft only reads Notion: Django saves the letter and marks Shared at send time
 NOTION_WRITES = {f"mcp__notion__API-{t}" for t in ("patch-block-children", "patch-page", "post-page")}
 
+# profile research only searches and reads the web: no Notion, no files
+PROFILE_TOOLS = ("WebSearch", "WebFetch")
+
 
 def run_claude(kind, prompt, client=None, keep_tmp=False):
     """Run claude headless. `{tmp}` in the prompt becomes this run's own folder (data/tmp/<run id>),
@@ -50,8 +53,8 @@ def run_claude(kind, prompt, client=None, keep_tmp=False):
         "claude", "-p", "--no-session-persistence",  # no transcript on disk for other apps (Codex) to import
         "--mcp-config", str(Path(settings.PROJECT_ROOT) / ".mcp.json"),
         "--strict-mcp-config",
-        "--allowedTools", ",".join(t for t in settings.HARNESS_ALLOWED_TOOLS
-                                   if kind != "draft" or t not in NOTION_WRITES),
+        "--allowedTools", ",".join(PROFILE_TOOLS if kind == "profile" else
+                                   (t for t in settings.HARNESS_ALLOWED_TOOLS if kind != "draft" or t not in NOTION_WRITES)),
         "--disallowedTools", ",".join(settings.HARNESS_DISALLOWED_TOOLS),
         "--output-format", "text",
     ]
@@ -142,6 +145,14 @@ def suggest_themes(client):
     run = run_claude("themes", _prompt("themes.md", client=client.name, articles=articles), client)
     if run.exit_code == 0 and run.output.strip():
         Edition.objects.filter(pk=e.pk).update(theme_ideas=run.output.strip())
+    return run
+
+
+def research_profile(client, notes):
+    """Research profile: a web-searched profile, kept as a suggestion until Matt puts it in the box and saves."""
+    run = run_claude("profile", _prompt("profile.md", client=client.name, notes=notes.strip() or "(none)"), client)
+    if run.exit_code == 0 and run.output.strip():
+        Client.objects.filter(pk=client.pk).update(profile_suggestion=run.output.strip())
     return run
 
 

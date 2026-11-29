@@ -14,6 +14,7 @@ class Client(models.Model):
     send_time = models.TimeField(default=time(9))
     active = models.BooleanField(default=True)
     profile = models.TextField(blank=True, help_text="Who the client is, for Claude and the Grok bot. Copied to the client's Notion page on save.")
+    profile_suggestion = models.TextField(blank=True, help_text="From Research profile; not used until you put it in the profile and save.")
 
     def __str__(self):
         return self.name
@@ -131,6 +132,7 @@ class Run(models.Model):
         COLLECT = "collect"
         DRAFT = "draft"
         THEMES = "themes"
+        PROFILE = "profile"
 
     kind = models.CharField(max_length=10, choices=Kind.choices)
     client = models.ForeignKey(Client, null=True, blank=True, on_delete=models.SET_NULL)

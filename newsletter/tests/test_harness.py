@@ -326,3 +326,25 @@ def test_explicit_edition_not_open_is_not_redirected(client_, env):
     assert harness.draft_client(client_, Edition.objects.get(pk=e.pk)) is None
     env["run"].assert_not_called()
     assert Edition.objects.count() == 1  # nothing drafted for another month
+
+
+# --- profile research ---
+
+def test_research_profile_saves_suggestion_with_web_tools_only(client_, env):
+    env["run"].side_effect = None
+    env["run"].return_value = subprocess.CompletedProcess([], 0, stdout="- Industry: widgets\n", stderr="")
+    run = harness.research_profile(client_, "acme.com, sells to banks")
+    client_.refresh_from_db()
+    argv, prompt = env["run"].call_args.args[0], env["run"].call_args.kwargs["input"]
+    assert run.kind == "profile" and client_.profile_suggestion == "- Industry: widgets"
+    assert argv[argv.index("--allowedTools") + 1] == "WebSearch,WebFetch"
+    assert "acme.com, sells to banks" in prompt and "Acme" in prompt
+
+
+def test_research_profile_failure_keeps_old_suggestion(client_, env):
+    Client.objects.filter(pk=client_.pk).update(profile_suggestion="old")
+    env["run"].side_effect = None
+    env["run"].return_value = subprocess.CompletedProcess([], 1, stdout="", stderr="boom")
+    run = harness.research_profile(client_, "")
+    client_.refresh_from_db()
+    assert run.exit_code == 1 and client_.profile_suggestion == "old"

@@ -278,3 +278,23 @@ def test_settings_keeps_profile_when_notion_fails(web, c, monkeypatch):
                                                 "notion_page_id": "pg", "active": "on", "profile": "kept"}, follow=True)
     c.refresh_from_db()
     assert c.profile == "kept" and "not copied to Notion" in r.content.decode()
+
+
+def test_profile_research_queues_and_shows_suggestion(web, c, monkeypatch):
+    from newsletter import tasks
+    queued = []
+    monkeypatch.setattr(tasks, "research_profile_task", lambda pk, notes: queued.append((pk, notes)))
+    r = web.post(f"/clients/{c.pk}/profile/research/", {"profile": "acme.com"})
+    assert queued == [(c.pk, "acme.com")] and "Researching" in r.content.decode()
+    Client.objects.filter(pk=c.pk).update(profile_suggestion="- Industry: widgets")
+    page = web.get(f"/clients/{c.pk}/settings/").content.decode()
+    assert "- Industry: widgets" in page and "Use this" in page
+    web.post(f"/clients/{c.pk}/profile/discard/")
+    c.refresh_from_db()
+    assert c.profile_suggestion == "" and c.profile == ""  # nothing saved until you press Save
+
+
+def test_profile_status_shows_failure(web, c):
+    Run.objects.create(kind="profile", client=c, finished=timezone.now(), exit_code=1, output="search failed")
+    body = web.get(f"/clients/{c.pk}/profile/").content.decode()
+    assert "search failed" in body and "Try again" in body

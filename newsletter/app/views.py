@@ -148,7 +148,52 @@ def client_settings(request, pk):
         form.save()
         _copy_profile(request, form)
         return redirect("app:client_settings", c.pk)
-    return render(request, "app/client_settings.html", frame(request, client=c, form=form, tab="settings"))
+    return render(request, "app/client_settings.html", frame(request, client=c, form=form, tab="settings",
+                                                              profile_box=_profile_box(request, c).content.decode()))
+
+
+def _profile_box(request, c, since=None):
+    """The Research profile box: a suggestion to use, a run in progress, a failure, or the button."""
+    run = c.run_set.filter(kind="profile").order_by("-started").first()
+    state = "idle"
+    if c.profile_suggestion:
+        state = "suggestion"
+    elif run and run.finished is None:
+        state = "running"
+    elif since and not (run and run.started.timestamp() >= since):
+        state = "running"  # queued; the worker hasn't picked it up yet
+    elif run and run.exit_code not in (0, None):
+        state = "failed"
+    elif since:
+        state = "empty"  # finished fine but nothing came back
+    return render(request, "app/profile_box.html", {"client": c, "state": state, "run": run, "since": since})
+
+
+@staff_member_required
+def profile_box(request, pk):
+    c = get_object_or_404(Client, pk=pk)
+    since = request.GET.get("since")
+    return _profile_box(request, c, float(since) if since else None)
+
+
+@staff_member_required
+@require_POST
+def profile_research(request, pk):
+    c = get_object_or_404(Client, pk=pk)
+    Client.objects.filter(pk=pk).update(profile_suggestion="")
+    c.profile_suggestion = ""
+    since = timezone.now().timestamp() - 1
+    tasks.research_profile_task(c.pk, request.POST.get("profile", ""))
+    return _profile_box(request, c, since)
+
+
+@staff_member_required
+@require_POST
+def profile_discard(request, pk):
+    c = get_object_or_404(Client, pk=pk)
+    Client.objects.filter(pk=pk).update(profile_suggestion="")
+    c.profile_suggestion = ""
+    return _profile_box(request, c)
 
 
 # --- recipients ---

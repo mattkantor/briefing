@@ -1,0 +1,30 @@
+<div id="profile-box" class="-mt-2 rounded-md border border-line bg-paper/60 px-3 py-3 text-sm"
+     hx-target="#profile-box" hx-swap="outerHTML">
+  {% if state == "suggestion" %}
+    <p class="mb-2 font-medium">Suggested profile</p>
+    <textarea id="profile-suggestion" class="input" rows="12" readonly>{{ client.profile_suggestion }}</textarea>
+    <p class="mt-2 text-xs text-muted">From a web search. Check the lines marked "(check)". Nothing changes until you save.</p>
+    <div class="mt-2 flex gap-2">
+      <button type="button" class="btn btn-primary" data-busy="Copying…"
+              onclick="document.getElementById('id_profile').value = document.getElementById('profile-suggestion').value"
+              hx-post="{% url 'app:profile_discard' client.pk %}">Use this</button>
+      <button type="button" class="btn" data-busy="Discarding…" hx-post="{% url 'app:profile_discard' client.pk %}">Discard</button>
+    </div>
+  {% elif state == "running" %}
+    <p class="flex items-center gap-2" role="status"
+       hx-get="{% url 'app:profile_box' client.pk %}{% if since %}?since={{ since|stringformat:'f' }}{% endif %}" hx-trigger="every 5s">
+      <span class="spinner" aria-hidden="true"></span>Researching the web for {{ client.name }}. This takes a few minutes; you can leave this page.
+    </p>
+  {% else %}
+    {% if state == "failed" %}
+      <p class="mb-2 text-seal" role="alert">Research failed: {{ run.output|default:"no output"|truncatechars:300 }}</p>
+    {% elif state == "empty" %}
+      <p class="mb-2 text-seal" role="alert">Research finished but no profile came back.</p>
+    {% endif %}
+    <div class="flex items-center gap-3">
+      <button type="button" class="btn shrink-0 whitespace-nowrap" data-busy="Starting…" hx-post="{% url 'app:profile_research' client.pk %}">
+        {% if state == "failed" or state == "empty" %}Try again{% else %}Research profile{% endif %}</button>
+      <p class="text-xs text-muted">Write the name, website and anything you know above, then research. You get a suggestion to check before it's used.</p>
+    </div>
+  {% endif %}
+</div>
