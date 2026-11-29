@@ -5,6 +5,9 @@
     {% csrf_token %}
     {{ form.non_field_errors }}
     {% for field in form %}{% include "app/field.html" %}{% if field.name == "profile" and profile_box %}{{ profile_box|safe }}{% endif %}{% endfor %}
+    {% if form.instance.notion_page_id and not form.instance.articles_db_id %}
+      <p class="rounded-md border border-line bg-paper px-3 py-2 text-sm" role="status">No articles database in Notion yet. Add a "- Topics: …" line to the profile (Research profile suggests one) and save to create it.</p>
+    {% endif %}
     <p class="text-xs text-muted">The client's issue goes out on the first {{ form.instance.get_send_weekday_display|default:"chosen weekday" }} of each month at the send time. You can move a single issue on its own page.</p>
     <div><button class="btn btn-primary">{% if new %}Add client{% else %}Save settings{% endif %}</button></div>
   </form>

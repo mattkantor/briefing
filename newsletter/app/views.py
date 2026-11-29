@@ -102,6 +102,7 @@ PROFILE_HINT = """- Industry: …
 - What the client does: …
 - Their clients: …
 - Angle: …
+- Topics: 4 to 6 news topics, comma-separated (become the Notion Categories)
 - Journals: site1.com, site2.com (at most 20)
 - Blocked domains: none yet"""
 
@@ -109,25 +110,41 @@ PROFILE_HINT = """- Industry: …
 class ClientForm(Styled, forms.ModelForm):
     class Meta:
         model = Client
-        fields = ["name", "profile", "send_weekday", "send_time", "notion_page_id", "articles_db_id", "notion_option", "active"]
-        labels = {"notion_page_id": "Notion client page id", "articles_db_id": "Notion articles database id",
-                  "notion_option": "Notion option name"}
+        fields = ["name", "profile", "send_weekday", "send_time", "notion_page_id", "articles_db_id", "active"]
+        labels = {"notion_page_id": "Notion client page id", "articles_db_id": "Notion articles database id"}
         widgets = {"send_time": forms.TimeInput(attrs={"type": "time"}, format="%H:%M"),
                    "profile": forms.Textarea(attrs={"rows": 14, "placeholder": PROFILE_HINT})}
 
 
-def _copy_profile(request, form):
-    """One way, app to Notion: the collect skill and the Grok bot read the Profile on the client's page."""
+def _sync_notion(request, form):
+    """One way, app to Notion. A client without a page gets one under NewsBot (with its Profile); a Topics line
+    creates the articles database, or adds new topics to its Categories. Collect and the Grok bot read the page."""
     c = form.instance
-    # every save with a profile copies it, so "save again" retries; a blank, untouched one never wipes Notion
-    if not c.notion_page_id or not (c.profile or "profile" in form.changed_data):
-        return
+    done, step = [], "create its Notion page"
     try:
-        profile.push(c)
-        messages.success(request, "Saved. The profile was copied to Notion.")
+        if not c.notion_page_id:
+            c.notion_page_id = profile.create_page(c)
+            c.save(update_fields=["notion_page_id"])
+            done.append("created its Notion page")
+        elif c.profile or "profile" in form.changed_data:  # every save with a profile copies it, so "save again" retries
+            step = "copy the profile to Notion"
+            profile.push(c)
+            done.append("copied the profile to Notion")
+        topics = profile.topics(c.profile)
+        if topics and not c.articles_db_id:
+            step = "create the articles database"
+            c.articles_db_id = profile.create_articles_db(c, topics)
+            c.save(update_fields=["articles_db_id"])
+            done.append("created the articles database")
+        elif topics:
+            step = "add the topics to the Notion categories"
+            profile.add_topics(c, topics)
     except Exception as err:
-        logger.exception("profile copy to Notion failed")
-        messages.error(request, f"Saved here, but the profile was not copied to Notion ({err}). Save again to retry.")
+        logger.exception("Notion step failed: %s", step)
+        messages.error(request, f"Saved here, but couldn't {step} ({err}). Save again to retry.")
+        return
+    if done:
+        messages.success(request, "Saved; " + " and ".join(done) + ".")
 
 
 @staff_member_required
@@ -135,7 +152,7 @@ def client_new(request):
     form = ClientForm(request.POST or None)
     if request.method == "POST" and form.is_valid():
         c = form.save()
-        _copy_profile(request, form)
+        _sync_notion(request, form)
         return redirect("app:client_settings", c.pk)
     return render(request, "app/client_settings.html", frame(request, form=form, tab="settings", new=True))
 
@@ -146,7 +163,7 @@ def client_settings(request, pk):
     form = ClientForm(request.POST or None, instance=c)
     if request.method == "POST" and form.is_valid():
         form.save()
-        _copy_profile(request, form)
+        _sync_notion(request, form)
         return redirect("app:client_settings", c.pk)
     return render(request, "app/client_settings.html", frame(request, client=c, form=form, tab="settings",
                                                               profile_box=_profile_box(request, c).content.decode()))

@@ -16,7 +16,7 @@ NewsBot
     └── Compliance Articles
 ```
 
-A client is a page under NewsBot that contains an articles database. The Newsletters database is not a client and must be ignored. Adding a client means adding a page with a copy of the articles database.
+A client is a page under NewsBot that contains an articles database. The Newsletters database is not a client and must be ignored. Add clients in the app (+ Add a client), not here: it creates the client page under NewsBot with its Profile, and creates the articles database ("<name> Articles") once the profile has a "- Topics:" line, using the topics plus "Other" as the Category options. New topics added to that line later are added to the Categories; remove a Category in Notion.
 
 ## Articles database (one per client)
 

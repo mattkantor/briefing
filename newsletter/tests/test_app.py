@@ -11,7 +11,7 @@ pytestmark = pytest.mark.django_db
 
 @pytest.fixture
 def c():
-    return Client.objects.create(name="Acme", notion_option="Acme")
+    return Client.objects.create(name="Acme")
 
 
 @pytest.fixture
@@ -68,9 +68,11 @@ def test_add_and_edit_recipient(web, c):
     assert r.status_code == 200 and rec.name == "Jane D" and rec.reader_notes == "likes margins" and not rec.active
 
 
-def test_client_settings_and_new(web, c):
+def test_client_settings_and_new(web, c, monkeypatch):
+    from newsletter import profile
+    monkeypatch.setattr(profile, "create_page", lambda cl: "pg")
     r = web.post(f"/clients/{c.pk}/settings/", {"name": "Acme Co", "send_weekday": 1, "send_time": "09:00",
-                                                "notion_page_id": "", "articles_db_id": "db", "notion_option": "Acme", "active": "on"})
+                                                "notion_page_id": "", "articles_db_id": "db", "active": "on"})
     c.refresh_from_db()
     assert r.status_code == 302 and c.name == "Acme Co" and c.articles_db_id == "db"
     r = web.post("/clients/new/", {"name": "Beta", "send_weekday": 1, "send_time": "09:00", "active": "on"})
@@ -277,7 +279,7 @@ def test_settings_keeps_profile_when_notion_fails(web, c, monkeypatch):
     r = web.post(f"/clients/{c.pk}/settings/", {"name": "Acme", "send_weekday": 1, "send_time": "09:00",
                                                 "notion_page_id": "pg", "active": "on", "profile": "kept"}, follow=True)
     c.refresh_from_db()
-    assert c.profile == "kept" and "not copied to Notion" in r.content.decode()
+    assert c.profile == "kept" and "copy the profile to Notion (Notion down)" in r.content.decode()
 
 
 def test_profile_research_queues_and_shows_suggestion(web, c, monkeypatch):
@@ -298,3 +300,35 @@ def test_profile_status_shows_failure(web, c):
     Run.objects.create(kind="profile", client=c, finished=timezone.now(), exit_code=1, output="search failed")
     body = web.get(f"/clients/{c.pk}/profile/").content.decode()
     assert "search failed" in body and "Try again" in body
+
+
+def test_new_client_gets_a_notion_page_then_a_database_from_topics(web, monkeypatch):
+    from newsletter import profile
+    calls = []
+    monkeypatch.setattr(profile, "create_page", lambda cl: calls.append("page") or "pg1")
+    monkeypatch.setattr(profile, "create_articles_db", lambda cl, topics: calls.append(("db", topics)) or "db1")
+    monkeypatch.setattr(profile, "add_topics", lambda cl, topics: calls.append(("add", topics)))
+    monkeypatch.setattr(profile, "push", lambda cl: calls.append("push"))
+    base = {"name": "Gamma", "send_weekday": 1, "send_time": "09:00", "active": "on"}
+    web.post("/clients/new/", {**base, "profile": "gamma.com"})
+    g = Client.objects.get(name="Gamma")
+    assert calls == ["page"] and g.notion_page_id == "pg1" and g.articles_db_id == ""
+    page = web.get(f"/clients/{g.pk}/settings/").content.decode()
+    assert "Topics:" in page  # tells you how to get the database
+    calls.clear()
+    web.post(f"/clients/{g.pk}/settings/", {**base, "notion_page_id": "pg1",
+                                           "profile": "- Industry: x\n- Topics: Rates, Fraud & Scams"})
+    g.refresh_from_db()
+    assert calls == ["push", ("db", ["Rates", "Fraud & Scams"])] and g.articles_db_id == "db1"
+    calls.clear()
+    web.post(f"/clients/{g.pk}/settings/", {**base, "notion_page_id": "pg1", "articles_db_id": "db1",
+                                           "profile": "- Topics: Rates, Lending"})
+    assert calls == ["push", ("add", ["Rates", "Lending"])]
+
+
+def test_new_client_saved_when_notion_fails(web, monkeypatch):
+    from newsletter import profile
+    def boom(cl): raise RuntimeError("Notion down")
+    monkeypatch.setattr(profile, "create_page", boom)
+    r = web.post("/clients/new/", {"name": "Delta", "send_weekday": 1, "send_time": "09:00", "active": "on"}, follow=True)
+    assert Client.objects.filter(name="Delta", notion_page_id="").exists() and "Notion down" in r.content.decode()

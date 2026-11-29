@@ -14,6 +14,7 @@ Reply with the profile only: these lines in this order, and nothing else (no pre
 - {client}'s clients: who its customers are, with named examples only if a page names them
 - Angle: how {client} can improve the way it helps its clients succeed
 - Where {client} stands today: what it already does and doesn't do on AI, digital and automation, from what you found; if you found nothing, write "(fill in)"
+- Topics: 4 to 6 news topics to sort this client's articles into, comma-separated, each a short name of a few words (like AI Process Optimization, or Digital Twins & Analytics); no commas inside a topic, and not "Other"
 - Journals: up to 20 domains of trade publications, industry bodies and regulators for this industry, comma-separated, most useful first, domains only (like ogj.com)
 - Blocked domains: none yet
 

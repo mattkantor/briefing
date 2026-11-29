@@ -8,7 +8,6 @@ class Client(models.Model):
     name = models.CharField(max_length=200)
     notion_page_id = models.CharField(max_length=64, blank=True)
     articles_db_id = models.CharField(max_length=64, blank=True)
-    notion_option = models.CharField(max_length=200, blank=True)
     WEEKDAYS = [(0, "Monday"), (1, "Tuesday"), (2, "Wednesday"), (3, "Thursday"), (4, "Friday"), (5, "Saturday"), (6, "Sunday")]
     send_weekday = models.IntegerField(default=1, choices=WEEKDAYS, help_text="Sends on the first one of each month")
     send_time = models.TimeField(default=time(9))

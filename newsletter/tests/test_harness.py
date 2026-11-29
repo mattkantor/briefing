@@ -12,7 +12,7 @@ pytestmark = pytest.mark.django_db
 
 @pytest.fixture
 def client_():
-    c = Client.objects.create(name="Acme", notion_option="Acme")
+    c = Client.objects.create(name="Acme")
     Recipient.objects.create(client=c, name="Jane Doe", email="jane@x.com", reader_notes="cares about margins")
     Recipient.objects.create(client=c, name="Off", email="off@x.com", reader_notes="inactive note", active=False)
     Recipient.objects.create(client=c, name="Blank", email="b@x.com", reader_notes="  ")
@@ -50,7 +50,7 @@ def test_prompt_has_notes_not_identity(client_, env):
 def test_prompt_lists_shared_articles(client_, env):
     Article.objects.create(client=client_, notion_page_id="s1", title="Old story", link="https://x/old", notion_status="Shared")
     Article.objects.create(client=client_, notion_page_id="s2", title="Gone", link="https://x/gone", notion_status="Shared", missing_in_notion=True)
-    other = Client.objects.create(name="Other", notion_option="Other")
+    other = Client.objects.create(name="Other")
     Article.objects.create(client=other, notion_page_id="s3", title="Other client story", notion_status="Shared")
     harness.draft_client(client_)
     p = env["run"].call_args.kwargs["input"]

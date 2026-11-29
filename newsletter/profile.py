@@ -1,6 +1,8 @@
 """The client Profile: edited in the app, copied one way to the client's Notion page, where the collect
 skill and the Grok bot read it. The section is the blocks between the "Profile" heading and the next block
 that isn't a paragraph or bullet (the articles database). Lines starting "- " are bullets."""
+from django.conf import settings
+
 from newsletter import notion
 
 NOTE = "Edited in the newsletter app. Changes made here are overwritten."
@@ -78,3 +80,54 @@ def push(client):
     notion._req("PATCH", f"/blocks/{page}/children", json={"children": new, "after": heading["id"]})
     for b in old:
         notion._req("DELETE", f"/blocks/{b['id']}")
+
+
+# --- a new client's Notion page and articles database ---
+
+def topics(text):
+    """The "- Topics: a, b" line: the Category options of the client's articles database ("Other" is always added)."""
+    for line in text.splitlines():
+        key, _, value = line.strip().lstrip("- ").partition(":")
+        if key.strip().lower() == "topics":
+            return [t.strip()[:100] for t in value.split(",") if t.strip() and t.strip().lower() != "other"]
+    return []
+
+
+def _title(text):
+    return [{"type": "text", "text": {"content": text}}]
+
+
+def create_page(client):
+    """The client's page under NewsBot, with its Profile section. Returns the page id."""
+    page = notion._req("POST", "/pages", json={
+        "parent": {"page_id": settings.NOTION_NEWSBOT_PAGE},
+        "properties": {"title": {"title": _title(client.name)}},
+        "children": [_block("heading_2", "Profile"), *to_blocks(client.profile)],
+    })
+    return page["id"]
+
+
+def create_articles_db(client, topics):
+    """The articles database on the client's page, with the same columns as the others. Returns its id."""
+    opts = lambda names: {"select": {"options": [{"name": n} for n in names]}}
+    db = notion._req("POST", "/databases", json={
+        "parent": {"page_id": client.notion_page_id},
+        "title": _title(f"{client.name} Articles"),
+        "properties": {
+            "Title": {"title": {}}, "Link": {"url": {}}, "Source": {"rich_text": {}}, "Summary": {"rich_text": {}},
+            "Published": {"date": {}}, "Category": opts([*topics, "Other"]),
+            "Status": opts(["New", "Reviewed", "Shared"]), "Added": {"created_time": {}},
+        },
+    })
+    return db["id"]
+
+
+def add_topics(client, topics):
+    """New topics become Category options; nothing is removed (remove options in Notion)."""
+    db = notion._req("GET", f"/databases/{client.articles_db_id}")
+    have = db["properties"]["Category"]["select"]["options"]
+    names = {o["name"].lower() for o in have}
+    new = [{"name": t} for t in topics if t.lower() not in names]
+    if new:
+        notion._req("PATCH", f"/databases/{client.articles_db_id}",
+                    json={"properties": {"Category": {"select": {"options": [*have, *new]}}}})

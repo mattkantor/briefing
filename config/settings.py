@@ -53,6 +53,8 @@ TEST_TO = os.environ.get("TEST_TO", "")
 FROM_EMAIL = os.environ.get("FROM_EMAIL", "")
 FROM_NAME = os.environ.get("FROM_NAME") or "Matt Kantor"
 NOTION_TOKEN = os.environ.get("NOTION_TOKEN", "")
+# new clients get their page under this one
+NOTION_NEWSBOT_PAGE = os.environ.get("NOTION_NEWSBOT_PAGE", "41ec10dcabba809084b8e30f7e6d4dde")
 POSTMARK_SERVER_TOKEN = os.environ.get("POSTMARK_SERVER_TOKEN", "")
 POSTMARK_TEMPLATE = os.environ.get("POSTMARK_TEMPLATE") or "next-version-briefing"  # Postmark template alias
 # same in every letter; filled into the template's header and footer

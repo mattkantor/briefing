@@ -70,3 +70,49 @@ def test_push_without_heading_appends_one(monkeypatch):
     profile.push(Client(name="B", notion_page_id="pg", profile="x"))
     (m, p, j), = [c for c in fake.calls if c[0] != "GET"]
     assert m == "PATCH" and "after" not in j and j["children"][0]["type"] == "heading_2"
+
+
+def test_topics_line():
+    assert profile.topics("- Industry: x\n- Topics: Rates,  Fraud & Scams , ,Other\n") == ["Rates", "Fraud & Scams"]
+    assert profile.topics("- Industry: x") == []
+
+
+def test_create_page_under_newsbot_with_profile(monkeypatch, settings):
+    settings.NOTION_NEWSBOT_PAGE = "nb"
+    fake = FakeNotion([])
+    fake_post = lambda m, p, **kw: fake(m, p, **kw) or {"id": "new-page"}
+    monkeypatch.setattr(notion, "_req", fake_post)
+    pid = profile.create_page(Client(name="Gamma", profile="- Industry: x"))
+    (m, p, j), = fake.calls
+    assert pid == "new-page" and (m, p) == ("POST", "/pages") and j["parent"] == {"page_id": "nb"}
+    assert j["properties"]["title"]["title"][0]["text"]["content"] == "Gamma"
+    assert [b["type"] for b in j["children"]][:3] == ["heading_2", "paragraph", "bulleted_list_item"]
+
+
+def test_create_articles_db_has_the_columns(monkeypatch):
+    fake = FakeNotion([])
+    monkeypatch.setattr(notion, "_req", lambda m, p, **kw: fake(m, p, **kw) or {"id": "new-db"})
+    dbid = profile.create_articles_db(Client(name="Gamma", notion_page_id="pg"), ["Rates", "Fraud & Scams"])
+    (m, p, j), = fake.calls
+    props = j["properties"]
+    assert dbid == "new-db" and (m, p) == ("POST", "/databases") and j["parent"] == {"page_id": "pg"}
+    assert j["title"][0]["text"]["content"] == "Gamma Articles"
+    assert set(props) == {"Title", "Link", "Source", "Summary", "Published", "Category", "Status", "Added"}
+    assert [o["name"] for o in props["Category"]["select"]["options"]] == ["Rates", "Fraud & Scams", "Other"]
+    assert [o["name"] for o in props["Status"]["select"]["options"]] == ["New", "Reviewed", "Shared"]
+
+
+def test_add_topics_adds_only_missing(monkeypatch):
+    db = {"properties": {"Category": {"select": {"options": [{"name": "Rates", "id": "1", "color": "red"}, {"name": "Other", "id": "2"}]}}}}
+    calls = []
+    def fake(m, p, **kw):
+        calls.append((m, p, kw.get("json")))
+        return db
+    monkeypatch.setattr(notion, "_req", fake)
+    profile.add_topics(Client(articles_db_id="db"), ["Rates", "Lending"])
+    assert [c[0] for c in calls] == ["GET", "PATCH"]
+    opts = calls[1][2]["properties"]["Category"]["select"]["options"]
+    assert [o["name"] for o in opts] == ["Rates", "Other", "Lending"]
+    calls.clear()
+    profile.add_topics(Client(articles_db_id="db"), ["rates"])  # nothing new: no write
+    assert [c[0] for c in calls] == ["GET"]
