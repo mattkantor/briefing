@@ -256,3 +256,25 @@ def test_save_refused_when_status_changed_since_load(web, e):
     Edition.objects.filter(pk=e.pk).update(body="<p>fresh draft</p>")
     r = web.post(f"/issues/{e.pk}/save/", {"body": "<p>old</p>", "subject": "S", "preview": "P", "status": "planning"})
     assert r.status_code == 409 and Edition.objects.get(pk=e.pk).body == "<p>fresh draft</p>"
+
+
+def test_settings_copies_changed_profile_to_notion(web, c, monkeypatch):
+    from newsletter import profile
+    pushed = []
+    monkeypatch.setattr(profile, "push", lambda cl: pushed.append(cl.profile))
+    data = {"name": "Acme", "send_weekday": 1, "send_time": "09:00", "notion_page_id": "pg", "active": "on",
+            "profile": "- Industry: x"}
+    web.post(f"/clients/{c.pk}/settings/", data)
+    web.post(f"/clients/{c.pk}/settings/", {**data, "profile": ""})  # cleared on purpose: copied
+    web.post(f"/clients/{c.pk}/settings/", {**data, "profile": ""})  # blank and untouched: Notion left alone
+    assert pushed == ["- Industry: x", ""]
+
+
+def test_settings_keeps_profile_when_notion_fails(web, c, monkeypatch):
+    from newsletter import profile
+    def boom(cl): raise RuntimeError("Notion down")
+    monkeypatch.setattr(profile, "push", boom)
+    r = web.post(f"/clients/{c.pk}/settings/", {"name": "Acme", "send_weekday": 1, "send_time": "09:00",
+                                                "notion_page_id": "pg", "active": "on", "profile": "kept"}, follow=True)
+    c.refresh_from_db()
+    assert c.profile == "kept" and "not copied to Notion" in r.content.decode()

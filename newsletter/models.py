@@ -13,6 +13,7 @@ class Client(models.Model):
     send_weekday = models.IntegerField(default=1, choices=WEEKDAYS, help_text="Sends on the first one of each month")
     send_time = models.TimeField(default=time(9))
     active = models.BooleanField(default=True)
+    profile = models.TextField(blank=True, help_text="Who the client is, for Claude and the Grok bot. Copied to the client's Notion page on save.")
 
     def __str__(self):
         return self.name

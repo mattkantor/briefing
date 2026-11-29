@@ -3,6 +3,7 @@ import logging
 from datetime import date, datetime, time, timedelta
 
 from django import forms
+from django.contrib import messages
 from django.contrib.admin.views.decorators import staff_member_required
 from django.db.models import Count, Q
 from django.http import Http404, HttpResponse, JsonResponse
@@ -12,7 +13,7 @@ from django.utils import timezone
 from django.views.decorators.clickjacking import xframe_options_sameorigin
 from django.views.decorators.http import require_POST
 
-from .. import emailhtml, harness, notion, postmark, sending, sync, tasks, workflow
+from .. import emailhtml, harness, notion, postmark, profile, sending, sync, tasks, workflow
 from ..models import Article, Client, Delivery, Edition, Recipient, Run, next_send_at
 
 logger = logging.getLogger(__name__)
@@ -96,13 +97,37 @@ class Styled:
 
 # --- clients ---
 
+PROFILE_HINT = """- Industry: …
+- Reader: …
+- What the client does: …
+- Their clients: …
+- Angle: …
+- Journals: site1.com, site2.com (at most 20)
+- Blocked domains: none yet"""
+
+
 class ClientForm(Styled, forms.ModelForm):
     class Meta:
         model = Client
-        fields = ["name", "send_weekday", "send_time", "notion_page_id", "articles_db_id", "notion_option", "active"]
+        fields = ["name", "profile", "send_weekday", "send_time", "notion_page_id", "articles_db_id", "notion_option", "active"]
         labels = {"notion_page_id": "Notion client page id", "articles_db_id": "Notion articles database id",
                   "notion_option": "Notion option name"}
-        widgets = {"send_time": forms.TimeInput(attrs={"type": "time"}, format="%H:%M")}
+        widgets = {"send_time": forms.TimeInput(attrs={"type": "time"}, format="%H:%M"),
+                   "profile": forms.Textarea(attrs={"rows": 14, "placeholder": PROFILE_HINT})}
+
+
+def _copy_profile(request, form):
+    """One way, app to Notion: the collect skill and the Grok bot read the Profile on the client's page."""
+    c = form.instance
+    # every save with a profile copies it, so "save again" retries; a blank, untouched one never wipes Notion
+    if not c.notion_page_id or not (c.profile or "profile" in form.changed_data):
+        return
+    try:
+        profile.push(c)
+        messages.success(request, "Saved. The profile was copied to Notion.")
+    except Exception as err:
+        logger.exception("profile copy to Notion failed")
+        messages.error(request, f"Saved here, but the profile was not copied to Notion ({err}). Save again to retry.")
 
 
 @staff_member_required
@@ -110,6 +135,7 @@ def client_new(request):
     form = ClientForm(request.POST or None)
     if request.method == "POST" and form.is_valid():
         c = form.save()
+        _copy_profile(request, form)
         return redirect("app:client_settings", c.pk)
     return render(request, "app/client_settings.html", frame(request, form=form, tab="settings", new=True))
 
@@ -120,6 +146,7 @@ def client_settings(request, pk):
     form = ClientForm(request.POST or None, instance=c)
     if request.method == "POST" and form.is_valid():
         form.save()
+        _copy_profile(request, form)
         return redirect("app:client_settings", c.pk)
     return render(request, "app/client_settings.html", frame(request, client=c, form=form, tab="settings"))
 

@@ -6,7 +6,7 @@ https://app.notion.com/p/41ec10dcabba809084b8e30f7e6d4dde
 ```
 NewsBot
 ├── Becht                    (client page)
-│   ├── Profile              (text on the page, optional)
+│   ├── Profile              (copied from the app's Client settings; don't edit here)
 │   ├── Refining AI & Digital Articles      (articles database)
 │   └── (old format: draft subpages, e.g. Newsletter — 2026-11-23)
 ├── Newsletters              (database, one row per edition)
@@ -45,7 +45,7 @@ Editions moved to Django: the letter, theme, intro, signoff, subject, preview an
 
 ## Client profile (optional text on the client page)
 
-The skills take the client's topics from the Category options and the industry from the page and database titles. To sharpen results, add a section like this above the database:
+The skills take the client's topics from the Category options and the industry from the page and database titles. The Profile section above the database sharpens results. It is edited in the app (Client settings → Profile) and copied here on every save, replacing the blocks between the "Profile" heading and the database; edits made in Notion are overwritten. Lines starting "- " become bullets. It looks like this:
 
 ```
 ## Profile
