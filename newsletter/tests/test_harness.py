@@ -22,15 +22,15 @@ def client_():
 
 
 @pytest.fixture
-def env():
-    done = subprocess.CompletedProcess([], 0, stdout="ok", stderr="")
-    with patch("newsletter.harness.subprocess.run", return_value=done) as run, \
+def env(settings, tmp_path):
+    settings.PROJECT_ROOT = tmp_path
+    with patch("newsletter.harness.subprocess.run", side_effect=writes()) as run, \
          patch("newsletter.harness.sync_articles"), patch("newsletter.harness.sync_all") as sa, \
-         patch("newsletter.harness.notion.create_page", return_value={"id": "p1", "url": "https://n/p1"}) as cp, \
-         patch("newsletter.harness.notion.update_page") as up, \
-         patch("newsletter.harness.notion.get_blocks", return_value=[{"type": "paragraph"}]) as gb, \
-         patch("newsletter.harness.notion.get_page", return_value={"properties": {}}) as gp, \
-         patch("newsletter.harness.notion.append_blocks") as ab:
+         patch("newsletter.notion.create_page", return_value={"id": "p1", "url": "https://n/p1"}) as cp, \
+         patch("newsletter.notion.update_page") as up, \
+         patch("newsletter.notion.get_blocks", return_value=[{"type": "paragraph"}]) as gb, \
+         patch("newsletter.notion.get_page", return_value={"properties": {}}) as gp, \
+         patch("newsletter.notion.append_blocks") as ab:
         yield dict(run=run, sync_all=sa, create=cp, update=up, blocks=gb, page=gp, append=ab)
 
 
@@ -72,28 +72,16 @@ def test_no_reviewed_skips(client_, env):
 
 def test_success_sets_awaiting(client_, env):
     e = harness.draft_client(client_)
-    assert e.status == "awaiting_approval" and e.notion_page_id == "p1"
-    props = env["create"].call_args.args[1]
-    assert props["Title"]["title"][0]["text"]["content"].startswith("Newsletter · ")
-    assert props["Status"]["select"]["name"] == "Planning"
-    assert env["update"].call_args.args[1]["Status"]["select"]["name"] == "Draft"
-    env["sync_all"].assert_called_once()
+    assert e.status == "awaiting_approval" and e.title.startswith("Newsletter · ") and e.notion_page_id is None
+    env["create"].assert_not_called()
+    env["update"].assert_not_called()
 
 
 def test_nonzero_exit_fails(client_, env):
+    env["run"].side_effect = None
     env["run"].return_value = subprocess.CompletedProcess([], 2, stdout="", stderr="boom")
     e = harness.draft_client(client_)
-    assert e.status == "draft_failed"
-    props = env["update"].call_args.args[1]
-    assert props["Status"]["select"]["name"] == "Failed"
-    assert "draft failed: exit 2" in props["Send error"]["rich_text"][0]["text"]["content"]
-
-
-def test_empty_page_fails(client_, env):
-    env["blocks"].return_value = []
-    e = harness.draft_client(client_)
-    assert e.status == "draft_failed"
-    assert "empty page" in env["update"].call_args.args[1]["Send error"]["rich_text"][0]["text"]["content"]
+    assert e.status == "draft_failed" and e.send_error == "draft failed: exit 2"
 
 
 def test_never_skips_permissions(client_, env):
@@ -126,18 +114,8 @@ def test_collect_syncs(env):
     env["sync_all"].assert_called_once()
 
 
-def test_get_blocks_raising_fails(client_, env):
-    env["blocks"].side_effect = RuntimeError("notion down")
-    e = harness.draft_client(client_)
-    assert e.status == "draft_failed"
-    assert "RuntimeError: notion down" in env["update"].call_args.args[1]["Send error"]["rich_text"][0]["text"]["content"]
 
 
-def test_update_page_raising_on_failure_still_fails(client_, env):
-    env["run"].return_value = subprocess.CompletedProcess([], 1, stdout="", stderr="")
-    env["update"].side_effect = RuntimeError("nope")
-    assert harness.draft_client(client_).status == "draft_failed"
-    assert Edition.objects.get().status == "draft_failed"
 
 
 def test_oserror_finishes_run(env):
@@ -180,82 +158,8 @@ def test_collect_prompt_uses_relative_script(env):
     assert "/.claude/skills/newsletter-collect/perplexity_search.py" not in p
 
 
-def test_tmp_cleared_each_run(env, settings, tmp_path):
-    settings.PROJECT_ROOT = tmp_path
-    (tmp_path / "data" / "tmp").mkdir(parents=True)
-    (tmp_path / "data" / "tmp" / "acme-links.txt").write_text("https://old")
-    harness.run_claude("collect", "x")
-    assert (tmp_path / "data" / "tmp").is_dir()
-    assert list((tmp_path / "data" / "tmp").iterdir()) == []
 
 
-def test_draft_reuses_planning_row_and_passes_theme(client_, env):
-    p = harness.planning_edition(client_)
-    env["create"].reset_mock()
-    env["page"].return_value = {"properties": {"Theme": rt("Estimating is the bottleneck"), "Intro": rt("")}}
-    e = harness.draft_client(client_)
-    env["create"].assert_not_called()
-    assert e.pk == p.pk and e.status == "awaiting_approval"
-    prompt = env["run"].call_args.kwargs["input"]
-    assert "Estimating is the bottleneck" in prompt
-    assert prompt.count("(none)") >= 1  # no intro given
-    env["append"].assert_not_called()
-
-
-def test_intro_written_by_django_then_checked(client_, env):
-    env["page"].return_value = {"properties": {"Intro": rt("Hi all.\n\nSecond para.\n")}}
-    env["blocks"].return_value = [para("Hi all."), para("Second para."), para("Opening.")]
-    e = harness.draft_client(client_)
-    assert e.status == "awaiting_approval"
-    blocks = env["append"].call_args.args[1]
-    assert [b["paragraph"]["rich_text"][0]["text"]["content"] for b in blocks] == ["Hi all.", "Second para."]
-    assert "Hi all.\n\nSecond para." in env["run"].call_args.kwargs["input"]
-
-
-def test_intro_changed_fails(client_, env):
-    env["page"].return_value = {"properties": {"Intro": rt("Hi all.")}}
-    env["blocks"].return_value = [para("Hello everyone."), para("Opening.")]
-    assert harness.draft_client(client_).status == "draft_failed"
-    assert "Intro" in env["update"].call_args.args[1]["Send error"]["rich_text"][0]["text"]["content"]
-
-
-def test_intro_only_is_empty(client_, env):
-    env["page"].return_value = {"properties": {"Intro": rt("Hi all.")}}
-    env["blocks"].return_value = [para("Hi all.")]
-    assert harness.draft_client(client_).status == "draft_failed"
-    assert "empty page" in env["update"].call_args.args[1]["Send error"]["rich_text"][0]["text"]["content"]
-
-
-def test_retry_after_failure_keeps_theme_and_intro(client_, env):
-    env["page"].return_value = {"properties": {"Theme": rt("T1"), "Intro": rt("I1")}}
-    env["run"].return_value = subprocess.CompletedProcess([], 1, stdout="", stderr="")
-    assert harness.draft_client(client_).status == "draft_failed"
-    env["create"].reset_mock()
-    env["create"].return_value = {"id": "p2", "url": "https://n/p2"}
-    harness.planning_edition(client_)
-    props = env["create"].call_args.args[1]
-    assert props["Theme"]["rich_text"][0]["text"]["content"] == "T1"
-    assert props["Intro"]["rich_text"][0]["text"]["content"] == "I1"
-
-
-def test_planning_row_rolls_forward(client_, env):
-    from datetime import datetime
-    from zoneinfo import ZoneInfo
-    e = harness.planning_edition(client_)
-    Edition.objects.filter(pk=e.pk).update(send_at=datetime(2026, 1, 6, 9, tzinfo=ZoneInfo("America/Toronto")))
-    assert harness.planning_edition(client_).pk == e.pk
-    e.refresh_from_db()
-    assert e.send_at > timezone.now()
-    assert "Send at" in env["update"].call_args.args[1]
-
-
-def test_theme_ideas_written_to_planning_row(client_, env, settings):
-    settings.NOTION_NEWSLETTERS_DB = "db"
-    env["run"].return_value = subprocess.CompletedProcess([], 0, stdout="Theme: X", stderr="")
-    harness.suggest_themes(client_)
-    assert "[Reviewed]" in env["run"].call_args.kwargs["input"]
-    assert env["update"].call_args.args[1]["Theme ideas"]["rich_text"][0]["text"]["content"] == "Theme: X"
-    assert Run.objects.get(kind="themes").client == client_
 
 
 def test_theme_articles_window(client_):
@@ -300,42 +204,114 @@ def test_planning_skips_send_already_drafted(client_, env):
     assert p.pk != e.pk and p.send_at > e.send_at and p.status == "planning"
 
 
-def test_signoff_appended_after_draft(client_, env):
-    env["page"].return_value = {"properties": {"Signoff": rt("Talk soon,\n\nMatt")}}
+
+
+
+
+
+
+# --- editions in Django: the draft writes files, Django builds the body ---
+
+import json  # noqa: E402
+import re as _re  # noqa: E402
+from pathlib import Path  # noqa: E402
+
+
+def writes(html="<p>Opening <a href=\"https://a/1\">story</a>.</p>", meta=None, raw_json=None):
+    """A fake claude run that writes letter.html / letter.json into the run folder named in the prompt."""
+    def run(argv, input, **kw):
+        from django.conf import settings
+        folder = Path(settings.PROJECT_ROOT) / _re.search(r"Run folder: (\S+)", input)[1]
+        if html is not None:
+            (folder / "letter.html").write_text(html)
+        if raw_json is not None or meta is not False:
+            (folder / "letter.json").write_text(raw_json if raw_json is not None else json.dumps(meta or {"subject": "Subj", "preview": "Pv"}))
+        return subprocess.CompletedProcess([], 0, stdout="drafted", stderr="")
+    return run
+
+
+@pytest.fixture
+def droot(settings, tmp_path):
+    settings.PROJECT_ROOT = tmp_path
+    return tmp_path
+
+
+def test_draft_reads_files_and_builds_body(client_, env, droot):
+    e = harness.planning_edition(client_)
+    Edition.objects.filter(pk=e.pk).update(intro="Hi all.\n\nSecond.", signoff="Talk soon,\nMatt", theme="Margins")
+    env["run"].side_effect = writes(html='<p>Opening.</p><script>x</script>')
     e = harness.draft_client(client_)
-    assert e.status == "awaiting_approval"
-    blocks = env["append"].call_args.args[1]  # the only append: no intro
-    assert [b["paragraph"]["rich_text"][0]["text"]["content"] for b in blocks] == ["Talk soon,", "Matt"]
-    assert "Talk soon,\n\nMatt" in env["run"].call_args.kwargs["input"]
-
-
-def test_no_signoff_on_failed_draft(client_, env):
-    env["page"].return_value = {"properties": {"Signoff": rt("Matt")}}
-    env["run"].return_value = subprocess.CompletedProcess([], 1, stdout="", stderr="")
-    assert harness.draft_client(client_).status == "draft_failed"
+    assert e.status == "awaiting_approval" and (e.subject, e.preview_text) == ("Subj", "Pv")
+    assert e.body == "<p>Hi all.</p><p>Second.</p><p>Opening.</p><p>Talk soon,<br>Matt</p>"
+    prompt = env["run"].call_args.kwargs["input"]
+    assert "Margins" in prompt and "Hi all." in prompt and "Talk soon" in prompt
+    assert not list((droot / "data" / "tmp").iterdir())  # run folder removed after reading
+    env["update"].assert_not_called()  # no Notion writes for editions
     env["append"].assert_not_called()
+
+
+@pytest.mark.parametrize("kw,why", [
+    (dict(html=None), "letter.html"), (dict(meta=False), "letter.json"),
+    (dict(raw_json="{nope"), "letter.json"), (dict(meta={"subject": "", "preview": "p"}), "Subject"),
+    (dict(html="<script>x</script>"), "empty"),
+])
+def test_draft_missing_files_fails(client_, env, droot, kw, why):
+    e = harness.planning_edition(client_)
+    Edition.objects.filter(pk=e.pk).update(body="<p>mine</p>")
+    env["run"].side_effect = writes(**kw)
+    e = harness.draft_client(client_)
+    assert e.status == "draft_failed" and why in e.send_error
+    assert e.body == "<p>mine</p>"  # untouched
+
+
+def test_edition_for_no_roll_forward(client_, env):
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+    old = Edition.objects.create(client=client_, send_at=datetime(2026, 1, 6, 9, tzinfo=ZoneInfo("America/Toronto")), status="planning", theme="Jan")
+    e = harness.planning_edition(client_)
+    assert e.pk != old.pk and e.send_at > timezone.now()
+    assert Edition.objects.get(pk=old.pk).send_at.month == 1  # stays in its month
+    env["create"].assert_not_called()
+
+
+def test_edition_for_reuses_failed(client_, env):
+    e = harness.planning_edition(client_)
+    Edition.objects.filter(pk=e.pk).update(status="draft_failed", theme="T")
+    again = harness.planning_edition(client_)
+    assert again.pk == e.pk and again.status == "planning" and again.theme == "T"
+
+
+def test_themes_saved_on_edition(client_, env, droot):
+    env["run"].side_effect = None
+    env["run"].return_value = subprocess.CompletedProcess([], 0, stdout="Theme: margins", stderr="")
+    harness.suggest_themes(client_)
+    assert harness.planning_edition(client_).theme_ideas == "Theme: margins"
+    env["update"].assert_not_called()
+
+
+def test_tmp_dir_per_run(env, droot):
+    a, b = harness.run_claude("collect", "Run folder: {tmp}"), harness.run_claude("collect", "Run folder: {tmp}")
+    pa, pb = (env["run"].call_args_list[i].kwargs["input"].split(": ")[1] for i in (0, 1))
+    assert pa != pb and pa == f"data/tmp/{a.pk}" and pb == f"data/tmp/{b.pk}"
+    assert not (droot / pa).exists()  # collect's folder removed when the run ends
 
 
 def test_draft_given_planning_edition(client_, env):
     from datetime import timedelta
-    e = Edition.objects.create(client=client_, notion_page_id="px", send_at=timezone.now() + timedelta(days=3), status="planning")
+    e = Edition.objects.create(client=client_, send_at=timezone.now() + timedelta(days=3), status="planning", theme="Given")
     out = harness.draft_client(client_, e)
     assert out.pk == e.pk and out.status == "awaiting_approval"
-    env["create"].assert_not_called()
-    assert "px" in env["run"].call_args.kwargs["input"]
+    assert "Given" in env["run"].call_args.kwargs["input"]
 
 
-def test_retry_keeps_signoff(client_, env):
-    env["page"].return_value = {"properties": {"Signoff": rt("S1")}}
-    env["run"].return_value = subprocess.CompletedProcess([], 1, stdout="", stderr="")
-    harness.draft_client(client_)
-    env["create"].return_value = {"id": "p2", "url": "https://n/p2"}
-    harness.planning_edition(client_)
-    assert env["create"].call_args.args[1]["Signoff"]["rich_text"][0]["text"]["content"] == "S1"
+def test_draft_failed_edition_retried_in_place(client_, env):
+    e = harness.planning_edition(client_)
+    Edition.objects.filter(pk=e.pk).update(status="draft_failed", send_error="x")
+    out = harness.draft_client(client_, Edition.objects.get(pk=e.pk))
+    assert out.pk == e.pk and out.status == "awaiting_approval" and out.send_error == ""
 
 
-def test_planning_skips_deleted_page(client_, env):
+def test_planning_skips_deleted_edition(client_, env):
     old = harness.planning_edition(client_)
     Edition.objects.filter(pk=old.pk).update(missing_in_notion=True)
-    env["create"].return_value = {"id": "p2", "url": "https://n/p2"}
-    assert harness.planning_edition(client_).notion_page_id == "p2"
+    assert harness.planning_edition(client_).pk != old.pk

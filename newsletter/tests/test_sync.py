@@ -193,3 +193,12 @@ def test_edition_deleted_in_notion_flagged(client_, settings):
          patch("newsletter.sync.notion.get_blocks", return_value=[]):
         sync.sync_editions()  # restored from the trash
     assert not Edition.objects.get(pk=gone.pk).missing_in_notion
+
+
+def test_sync_all_leaves_editions_alone(client_, settings):
+    # editions live in Django now; only articles come from Notion
+    settings.NOTION_NEWSLETTERS_DB = "nl"
+    with patch("newsletter.sync.sync_articles") as sa, patch("newsletter.sync.sync_editions") as se:
+        sync.sync_all()
+    sa.assert_called_once_with(client_)
+    se.assert_not_called()

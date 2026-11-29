@@ -1,3 +1,4 @@
+import json
 import logging
 import os
 import re
@@ -9,15 +10,16 @@ from pathlib import Path
 from django.conf import settings
 from django.db import models
 from django.utils import timezone
+from html import escape
 
-from . import notion
+from . import emailhtml
 from .models import Article, Client, Edition, Run, next_send_at
 from .sync import sync_all, sync_articles
 
 logger = logging.getLogger(__name__)
 
 
-PLACEHOLDERS = ("project_root", "client", "page_id", "shared_articles", "reader_notes", "theme", "intro", "signoff", "articles")
+PLACEHOLDERS = ("project_root", "client", "shared_articles", "reader_notes", "theme", "intro", "signoff", "articles")
 
 
 def _prompt(name, **v):
@@ -32,22 +34,30 @@ def _prompt(name, **v):
 CLAUDE_ENV = ("PATH", "HOME", "LANG", "USER", "LOGNAME", "TMPDIR", "SHELL", "ANTHROPIC_API_KEY", "NOTION_TOKEN", "PERPLEXITY_API_KEY", "DISABLE_AUTOUPDATER")
 
 
-def run_claude(kind, prompt, client=None):
+# the draft only reads Notion: Django saves the letter and marks Shared at send time
+NOTION_WRITES = {f"mcp__notion__API-{t}" for t in ("patch-block-children", "patch-page", "post-page")}
+
+
+def run_claude(kind, prompt, client=None, keep_tmp=False):
+    """Run claude headless. `{tmp}` in the prompt becomes this run's own folder (data/tmp/<run id>),
+    so concurrent runs (collect holds a different lock than draft) never clear each other's files.
+    The folder is removed when the run ends unless keep_tmp, in which case the caller removes run.tmp."""
     run = Run.objects.create(kind=kind, client=client)
+    rel = f"data/tmp/{run.pk}"
+    run.tmp = Path(settings.PROJECT_ROOT) / rel
+    prompt = prompt.replace("{tmp}", rel)
     argv = [
         "claude", "-p",
         "--mcp-config", str(Path(settings.PROJECT_ROOT) / ".mcp.json"),
         "--strict-mcp-config",
-        "--allowedTools", ",".join(settings.HARNESS_ALLOWED_TOOLS),
+        "--allowedTools", ",".join(t for t in settings.HARNESS_ALLOWED_TOOLS
+                                   if kind != "draft" or t not in NOTION_WRITES),
         "--disallowedTools", ",".join(settings.HARNESS_DISALLOWED_TOOLS),
         "--output-format", "text",
     ]
     try:
-        # collect's --exclude file. Fresh dir each run: Write can't overwrite a file it hasn't Read,
-        # and a leftover list would be a stale exclude.
-        tmp = Path(settings.PROJECT_ROOT) / "data" / "tmp"
-        shutil.rmtree(tmp, ignore_errors=True)
-        tmp.mkdir(parents=True, exist_ok=True)
+        # fresh dir per run: Write can't overwrite a file it hasn't Read, and a leftover file would be stale
+        run.tmp.mkdir(parents=True, exist_ok=True)
         p = subprocess.run(
             argv, input=prompt, text=True, capture_output=True,
             cwd=settings.PROJECT_ROOT, timeout=settings.HARNESS_TIMEOUT,
@@ -64,6 +74,8 @@ def run_claude(kind, prompt, client=None):
     finally:
         run.finished = timezone.now()
         run.save()
+        if not keep_tmp:
+            shutil.rmtree(run.tmp, ignore_errors=True)
     return run
 
 
@@ -99,52 +111,37 @@ def _title(send_at):
     return f"Newsletter · {timezone.localtime(send_at):%B %Y}"
 
 
-def _props(page_id):
-    return notion.get_page(page_id).get("properties") or {}
+def edition_for(client, send_at):
+    """The client's open edition for exactly this send: a failed draft is reopened, never rolled to another month."""
+    e = (Edition.objects.filter(client=client, send_at=send_at, missing_in_notion=False,
+                                status__in=(Edition.Status.PLANNING, Edition.Status.DRAFT_FAILED))
+         .order_by("-id").first())
+    if e:
+        if e.status == Edition.Status.DRAFT_FAILED:
+            Edition.objects.filter(pk=e.pk).update(status=Edition.Status.PLANNING)
+            e.status = Edition.Status.PLANNING
+        return e
+    return Edition.objects.create(client=client, title=_title(send_at), send_at=send_at, status=Edition.Status.PLANNING)
 
 
 def planning_edition(client):
-    """The client's Planning edition for its next send, created in Notion if there is none."""
+    """The edition for the client's next send that isn't drafted yet."""
     send_at = next_send_at(client, timezone.now())
     # the Monday collect before a Tuesday send: that issue is already drafted, so plan the one after
     open_ = (Edition.Status.PLANNING, Edition.Status.DRAFT_FAILED)
-    if Edition.objects.filter(client=client, send_at=send_at).exclude(status__in=open_).exists():
+    if Edition.objects.filter(client=client, send_at=send_at, missing_in_notion=False).exclude(status__in=open_).exists():
         send_at = next_send_at(client, send_at)
-    e = Edition.objects.filter(client=client, status=Edition.Status.PLANNING, missing_in_notion=False).order_by("-id").first()
-    if e:
-        if e.send_at != send_at:  # a month with no draft (nothing Reviewed): roll it forward
-            notion.update_page(e.notion_page_id, {"Send at": notion.date_prop(send_at), "Title": notion.title_prop(_title(send_at))})
-            e.send_at, e.title = send_at, _title(send_at)
-            e.save(update_fields=["send_at", "title"])
-        return e
-    props = {
-        "Title": notion.title_prop(_title(send_at)),
-        "Client": notion.select_prop(client.notion_option),
-        "Send at": notion.date_prop(send_at),
-        "Status": notion.select_prop("Planning"),
-    }
-    # a retry after a failed draft starts a fresh page; keep the Theme, Intro and Signoff Matt wrote
-    failed = Edition.objects.filter(client=client, status=Edition.Status.DRAFT_FAILED, send_at=send_at).order_by("-id").first()
-    if failed:
-        old = _props(failed.notion_page_id)
-        for k in ("Theme", "Intro", "Signoff"):
-            if notion.plain(old.get(k)).strip():
-                props[k] = notion.text_prop(notion.plain(old.get(k)))
-    page = notion.create_page(settings.NOTION_NEWSLETTERS_DB, props)
-    return Edition.objects.create(
-        client=client, notion_page_id=page["id"], notion_url=page.get("url", ""),
-        title=_title(send_at), send_at=send_at, status=Edition.Status.PLANNING,
-    )
+    return edition_for(client, send_at)
 
 
 def suggest_themes(client):
     articles = theme_articles(client)
-    if not articles or not settings.NOTION_NEWSLETTERS_DB:
+    if not articles:
         return None
     e = planning_edition(client)
     run = run_claude("themes", _prompt("themes.md", client=client.name, articles=articles), client)
     if run.exit_code == 0 and run.output.strip():
-        notion.update_page(e.notion_page_id, {"Theme ideas": notion.text_prop(run.output.strip())})
+        Edition.objects.filter(pk=e.pk).update(theme_ideas=run.output.strip())
     return run
 
 
@@ -163,54 +160,62 @@ def _paragraphs(intro):
     return [p.strip() for p in re.split(r"\n\s*\n", intro) if p.strip()]
 
 
+def _html_paragraphs(text):
+    return "".join(f"<p>{escape(p).replace(chr(10), '<br>')}</p>" for p in _paragraphs(text))
+
+
+def _read_letter(folder):
+    """(body html, subject, preview) from the run folder, or raise ValueError naming what's wrong."""
+    try:
+        html = (folder / "letter.html").read_text()
+    except OSError:
+        raise ValueError("no letter.html")
+    try:
+        meta = json.loads((folder / "letter.json").read_text())
+    except (OSError, ValueError):
+        raise ValueError("no valid letter.json")
+    subject, preview = str(meta.get("subject") or "").strip(), str(meta.get("preview") or "").strip()
+    if not subject:
+        raise ValueError("Subject is empty in letter.json")
+    letter = emailhtml.clean(html)
+    if not emailhtml.to_text(letter).strip():
+        raise ValueError("letter.html is empty")
+    return letter, subject, preview
+
+
 def draft_client(client, edition=None):
-    """Draft the client's next issue, or `edition` when it is a Planning row (Draft now after a reset)."""
+    """Draft the client's next issue, or `edition` when it is open (Draft now / Redraft).
+
+    Claude writes letter.html + letter.json into its run folder; Django puts Matt's Intro and Signoff
+    around it. Nothing is written to Notion here: Shared is marked when the letter is sent."""
     sync_articles(client)
     if not Article.objects.filter(client=client, notion_status="Reviewed", missing_in_notion=False).exists():
         Run.objects.create(kind="draft", client=client, finished=timezone.now(), output="skipped: no Reviewed articles")
         return None
+    if edition and edition.status == Edition.Status.DRAFT_FAILED:
+        edition = edition_for(client, edition.send_at)
     if not (edition and edition.status == Edition.Status.PLANNING):
         edition = planning_edition(client)
-    page_id = edition.notion_page_id
-    err = ""
+    if not Edition.objects.filter(pk=edition.pk, status=Edition.Status.PLANNING).update(status=Edition.Status.DRAFTING):
+        return edition  # someone else took it
+    e = Edition.objects.get(pk=edition.pk)
+    intro, signoff = _paragraphs(e.intro), _paragraphs(e.signoff)
+    prompt = _prompt("draft.md", client=client.name,
+                     shared_articles=shared_articles(client), reader_notes=reader_notes(client),
+                     theme=e.theme.strip() or "(none)", intro="\n\n".join(intro) or "(none)",
+                     signoff="\n\n".join(signoff) or "(none)")
+    run = run_claude("draft", prompt, client, keep_tmp=True)
     try:
-        props = _props(page_id)
-        theme, intro = notion.plain(props.get("Theme")).strip(), notion.plain(props.get("Intro")).strip()
-        signoff = _paragraphs(notion.plain(props.get("Signoff")))
-        notion.update_page(page_id, {"Status": notion.select_prop("Drafting")})
-        edition.status = Edition.Status.DRAFTING
-        edition.save(update_fields=["status"])
-        paras = _paragraphs(intro)
-        if paras:  # Django writes Matt's intro; Claude appends after it and must leave it alone
-            notion.append_blocks(page_id, [notion.paragraph(t) for t in paras])
-        prompt = _prompt("draft.md", client=client.name, page_id=page_id,
-                         shared_articles=shared_articles(client), reader_notes=reader_notes(client),
-                         theme=theme or "(none)", intro="\n\n".join(paras) or "(none)",
-                         signoff="\n\n".join(signoff) or "(none)")
-        run = run_claude("draft", prompt, client)
         if run.exit_code != 0:
-            err = f"draft failed: exit {run.exit_code}"
-        else:
-            blocks = notion.get_blocks(page_id)
-            if len(blocks) <= len(paras):
-                err = "draft failed: empty page"
-            elif [notion.block_text(b).strip() for b in blocks[:len(paras)]] != paras:
-                err = "draft failed: the Intro at the top of the page was changed"
-            else:
-                if signoff:  # Django writes Matt's signoff last, so no editing pass can touch it
-                    notion.append_blocks(page_id, [notion.paragraph(t) for t in signoff])
-                notion.update_page(page_id, {"Status": notion.select_prop("Draft")})
-    except Exception as e:
-        err = f"draft failed: {type(e).__name__}: {e}"
-    if err:
-        edition.status = Edition.Status.DRAFT_FAILED
-        edition.save(update_fields=["status"])
-        try:
-            notion.update_page(page_id, {"Status": notion.select_prop("Failed"), "Send error": notion.text_prop(err)})
-        except Exception:
-            logger.exception("could not mark Notion row Failed for %s", page_id)
-        return edition
-    edition.status = Edition.Status.AWAITING_APPROVAL
-    edition.save(update_fields=["status"])
-    sync_all()
-    return edition
+            raise ValueError(f"exit {run.exit_code}")
+        letter, subject, preview = _read_letter(run.tmp)
+    except ValueError as ex:
+        Edition.objects.filter(pk=e.pk).update(status=Edition.Status.DRAFT_FAILED, send_error=f"draft failed: {ex}")
+        return Edition.objects.get(pk=e.pk)
+    finally:
+        shutil.rmtree(run.tmp, ignore_errors=True)
+    body = _html_paragraphs(e.intro) + letter + _html_paragraphs(e.signoff)
+    Edition.objects.filter(pk=e.pk).update(
+        status=Edition.Status.AWAITING_APPROVAL, body=body, subject=subject, preview_text=preview,
+        send_error="", approved_at=None, test_sent_at=None, test_ok_at=None, test_hash="")
+    return Edition.objects.get(pk=e.pk)

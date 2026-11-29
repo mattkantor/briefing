@@ -90,6 +90,6 @@ def sync_editions():
 
 
 def sync_all():
+    """Articles only: editions live in Django (sync_editions is kept only until the Notion fields are dropped)."""
     for c in Client.objects.filter(active=True):
         sync_articles(c)
-    sync_editions()
