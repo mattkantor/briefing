@@ -10,7 +10,7 @@ from unfold.admin import ModelAdmin, TabularInline
 from unfold.decorators import display
 from unfold.forms import AdminPasswordChangeForm, UserChangeForm, UserCreationForm
 
-from . import notion, sending
+from . import notion, sending, workflow
 from .models import (Article, Client, Delivery, Edition, Recipient, Run,
                      UnmatchedNotionRow, next_send_at)
 
@@ -115,10 +115,16 @@ class DeliveryInline(TabularInline):
 @admin.register(Edition)
 class EditionAdmin(ModelAdmin):
     list_display = ("title", "client", "send_at", "status_", "notion_status", "notion")
-    list_filter = ("client", "status")
+    list_filter = ("client", "status", "missing_in_notion")
     search_fields = ("title", "subject", "theme")
     inlines = [DeliveryInline]
-    fields = ("client", "title", "subject", "theme", "intro", "notion_status", "status", "send_at", "sent_at", "notion_url")
+    fields = ("client", "title", "subject", "theme", "intro", "signoff", "notion_status", "status", "send_at", "sent_at", "notion_url")
+    change_form_before_template = "admin/edition_workflow.html"  # the dashboard's checklist card, inside the form
+
+    def change_view(self, request, object_id, form_url="", extra_context=None):
+        e = self.get_object(request, object_id)
+        extra_context = {**(extra_context or {}), "cl": workflow.card(e) if e else None}
+        return super().change_view(request, object_id, form_url, extra_context)
 
     @display(description="status", ordering="status", label=EDITION_LABELS)
     def status_(self, o):
@@ -236,12 +242,12 @@ def dashboard_callback(request, context):
     """One row per active client: what this month's issue needs from Matt."""
     now = timezone.now()
     last_collect = Run.objects.filter(kind="collect").order_by("-started").first()
-    rows = []
+    rows, checklists = [], []
     for c in Client.objects.filter(active=True).order_by("name"):
-        send = next_send_at(c, now)
-        # the issue for the next send, else the open Planning row
-        e = (Edition.objects.filter(client=c, send_at=send).order_by("-id").first()
-             or Edition.objects.filter(client=c, status="planning").order_by("-id").first())
+        e = workflow.dashboard_edition(c, now)
+        send = e.send_at if e else next_send_at(c, now)
+        if e and workflow.in_window(e, now):
+            checklists.append(workflow.card(e, now))
         reviewed = c.article_set.filter(notion_status="Reviewed", missing_in_notion=False).count()
         if e:
             issue = format_html("{} {}", label(e.get_status_display(), EDITION_LABELS.get(e.status, "info")), notion_link(e.notion_url))
@@ -258,5 +264,6 @@ def dashboard_callback(request, context):
         "headers": ["Client", "Next send", "Issue", "Theme", "Intro", "Reviewed", "Last draft"],
         "rows": rows,
     }
+    context["checklists"] = checklists
     context["last_collect"] = _run_cell(last_collect)
     return context

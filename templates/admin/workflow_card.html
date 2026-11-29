@@ -1,0 +1,26 @@
+{% load unfold %}{# needs cl (workflow.card); form_id = the form the buttons submit (it carries the csrf token) #}
+{% with e=cl.edition a=cl.actions %}
+{% component "unfold/components/card.html" with title=cl.client.name description=cl.send|add:" · "|add:cl.when %}
+    <ul class="flex flex-col gap-2">
+        {% for s in cl.steps %}
+            <li class="flex flex-row items-center gap-2 {% if s.next %}font-semibold text-important{% endif %}">
+                <span class="material-symbols-outlined {% if s.state == 'done' %}text-green-600{% elif s.state == 'failed' %}text-red-600{% elif s.next %}text-primary-600{% else %}text-base-400{% endif %}">
+                    {% if s.state == 'done' %}check_circle{% elif s.state == 'failed' %}error{% elif s.next %}arrow_forward{% elif s.state == 'optional' %}remove{% else %}radio_button_unchecked{% endif %}
+                </span>
+                <span>{{ s.label }}</span>
+                {% if s.detail %}<span class="text-subtle font-normal">{{ s.detail }}</span>{% endif %}
+            </li>
+        {% endfor %}
+    </ul>
+    <div class="flex flex-row flex-wrap items-center gap-2 mt-4">
+        {% if e.notion_url %}
+            {% component "unfold/components/button.html" with href=e.notion_url variant="default" size="sm" icon="open_in_new" %}Notion{% endcomponent %}
+        {% endif %}
+        {% if a.draft_now %}{% include "admin/workflow_button.html" with action="draft_now" text="Draft now" primary=1 %}{% endif %}
+        {% if a.send_test %}{% include "admin/workflow_button.html" with action="send_test" text="Send test" primary=1 %}{% endif %}
+        {% if a.mark_good %}{% include "admin/workflow_button.html" with action="mark_good" text="Mark test good" primary=1 %}{% endif %}
+        {% if a.redraft %}{% include "admin/workflow_button.html" with action="redraft" text="Redraft" confirm="Clear the letter and redraft with the same articles?" %}{% endif %}
+        {% if a.repick %}{% include "admin/workflow_button.html" with action="repick" text="Re-pick articles" confirm="Clear the letter and set this edition's articles back to New?" %}{% endif %}
+    </div>
+{% endcomponent %}
+{% endwith %}

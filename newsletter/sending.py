@@ -16,6 +16,54 @@ def _notion(edition, props):
         logger.exception("could not update Notion row for edition %s", edition.pk)
 
 
+def briefing_model(edition, recipient_name, subject=None):
+    """The Briefing template's TemplateModel for one recipient."""
+    return {
+        "subject": subject or edition.subject,
+        "preview_text": edition.preview_text,
+        "edition": f"{timezone.localtime(edition.send_at):%B %Y}".upper(),
+        "recipient_name": recipient_name,
+        "company_name": edition.client.name,
+        "logo_url": settings.BRIEFING_LOGO_URL,
+        "linkedin_url": settings.BRIEFING_LINKEDIN_URL,
+        "booking_url": settings.BRIEFING_BOOKING_URL,
+        "mailing_address": settings.BRIEFING_MAILING_ADDRESS,
+        # transactional stream has no {{{pm:unsubscribe}}}; a reply is the opt-out
+        "unsubscribe_url": f"mailto:{settings.FROM_EMAIL}?subject=Unsubscribe",
+        "briefing_html": edition.html,
+        "briefing_text": edition.text,
+    }
+
+
+def send_test(edition):
+    """Render the edition live from Notion and send it only to TEST_TO. Records the test; returns the Postmark id.
+
+    Raises ValueError with a reason Matt can act on."""
+    if not settings.TEST_TO:
+        raise ValueError("TEST_TO is not set")
+    if not edition.notion_page_id:
+        raise ValueError("this edition has no Notion page")
+    props = notion.get_page(edition.notion_page_id)["properties"]
+    subject = notion.plain(props.get("Subject")).strip()
+    preview = notion.plain(props.get("Preview text")).strip()
+    html, text = render.render(notion.get_blocks(edition.notion_page_id))
+    if not text.strip() or not subject:
+        raise ValueError(f"no letter or no Subject yet (status: {edition.status}); test a drafted one")
+    # unsaved copy for the template: the live Notion content, never the send snapshot
+    copy = Edition(pk=edition.pk, client=edition.client, send_at=edition.send_at,
+                   preview_text=preview, html=html, text=text)
+    recipient = edition.client.recipient_set.filter(active=True).order_by("id").first()
+    name = (recipient.name.strip() or recipient.email) if recipient else "Test Reader"
+    try:
+        mid = postmark.send_email(settings.TEST_TO, briefing_model(copy, name, "[TEST] " + subject))
+    except postmark.PostmarkRejected as ex:
+        raise ValueError(f"Postmark refused it: {ex}")
+    h = render.fingerprint(html, text, subject, preview)
+    # content_hash too: this is what Notion holds right now, so don't wait for the next sync
+    Edition.objects.filter(pk=edition.pk).update(test_sent_at=timezone.now(), test_ok_at=None, test_hash=h, content_hash=h)
+    return mid
+
+
 def send_blocked():
     """Why no email may go out right now, or "" if sending is allowed."""
     if not settings.SEND_ENABLED:
@@ -32,12 +80,17 @@ def send_due(now=None):
         logger.error("%s; sending nothing", send_blocked())
         return 0
     count = 0
-    due = Edition.objects.filter(status="awaiting_approval", send_at__lte=now, notion_page_id__isnull=False)
+    due = Edition.objects.filter(status="awaiting_approval", send_at__lte=now, notion_page_id__isnull=False,
+                                 missing_in_notion=False)
     for e in due:
         try:
-            props = notion.get_page(e.notion_page_id)["properties"]
+            pg = notion.get_page(e.notion_page_id)
+            props = pg["properties"]
         except Exception:
             logger.exception("could not read Notion row for edition %s", e.pk)
+            continue
+        if pg.get("in_trash") or pg.get("archived"):  # deleted since the last sync
+            Edition.objects.filter(pk=e.pk).update(missing_in_notion=True)
             continue
         if ((props.get("Status") or {}).get("select") or {}).get("name") != "Approved":
             continue
@@ -49,6 +102,7 @@ def send_due(now=None):
         try:
             html, text = render.render(notion.get_blocks(e.notion_page_id))
             subject = notion.plain(props.get("Subject")).strip()
+            preview = notion.plain(props.get("Preview text")).strip()
             if not subject:
                 raise ValueError("Subject is empty")
             if not e.client.recipient_set.filter(active=True).exists():
@@ -58,8 +112,8 @@ def send_due(now=None):
             Edition.objects.filter(pk=e.pk, status="sending").update(status="awaiting_approval")
             _notion(e, {"Status": notion.select_prop("Failed"), "Send error": notion.text_prop(str(ex) or type(ex).__name__)})
             continue
-        e.status, e.subject, e.html, e.text = "sending", subject, html, text
-        e.save(update_fields=["subject", "html", "text"])  # the snapshot: only this is ever sent
+        e.status, e.subject, e.preview_text, e.html, e.text = "sending", subject, preview, html, text
+        e.save(update_fields=["subject", "preview_text", "html", "text"])  # the snapshot: only this is ever sent
         deliver(e)
         count += 1
     return count
@@ -69,7 +123,8 @@ def _send(d):
     """One attempt for one Delivery. Returns True if sent."""
     e = d.edition
     try:
-        d.postmark_id = postmark.send_email(d.recipient.email, e.subject, e.html, e.text)
+        r = d.recipient
+        d.postmark_id = postmark.send_email(r.email, briefing_model(e, r.name.strip() or r.email))
         d.status, d.sent_at, d.error = "sent", timezone.now(), ""
     except postmark.PostmarkRejected as ex:
         d.status, d.error = "failed", str(ex)

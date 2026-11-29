@@ -1,5 +1,5 @@
 .DEFAULT_GOAL := help
-.PHONY: help install test run huey migrate migrations shell superuser collect draft \
+.PHONY: help install test run huey migrate migrations shell superuser collect draft sync \
         build rebuild up down restart logs ps
 
 MANAGE := uv run python manage.py
@@ -38,6 +38,9 @@ collect:  ## Run collect
 
 draft:  ## Draft for a client: make draft CLIENT="name"
 	$(MANAGE) draft "$(CLIENT)"
+
+sync:  ## Pull articles and editions from Notion now (the worker does it every 15 min)
+	$(MANAGE) shell -c "from newsletter import sync; sync.sync_all()"
 
 # --- docker ---
 build:  ## Build images

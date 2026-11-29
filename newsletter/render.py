@@ -1,3 +1,4 @@
+import hashlib
 from html import escape
 
 
@@ -76,3 +77,8 @@ def links(blocks):
             if i.get("href"):
                 seen[i["href"]] = None
     return list(seen)
+
+
+def fingerprint(html, text, subject, preview):
+    """What the reader gets, as one hash: a test counts only while this is unchanged."""
+    return hashlib.sha256("\0".join((html, text, subject, preview)).encode()).hexdigest()

@@ -9,10 +9,10 @@ from django.db.models import Q
 from django.utils import timezone
 from huey import crontab
 from huey.exceptions import TaskLockedException
-from huey.contrib.djhuey import db_periodic_task, lock_task
+from huey.contrib.djhuey import db_periodic_task, db_task, lock_task
 
 from . import events, harness, sending, sync
-from .models import Client, Run, next_send_at
+from .models import Client, Edition, Run, next_send_at
 
 logger = logging.getLogger(__name__)
 MAX_ATTEMPTS = 3
@@ -49,6 +49,10 @@ def draft_due(client, now=None):
     now = now or timezone.now()
     anchor = draft_anchor(client, now)
     if now < anchor:
+        return False
+    # drafted early with Draft now: without this the Friday run would move on and draft next month
+    if Edition.objects.filter(client=client, send_at=next_send_at(client, now)).exclude(
+            status__in=("planning", "draft_failed")).exists():
         return False
     runs = Run.objects.filter(kind="draft", client=client)
     ok = Q(exit_code=0) | Q(output__startswith="skipped")
@@ -94,6 +98,18 @@ def draft_task():
         except Exception as e:
             logger.exception("draft failed for client %s (%s)", client.pk, client.name)
             _failed("draft", e, client)
+
+
+@db_task()
+@lock_task("draft")
+def draft_edition_task(edition_id):
+    """Draft now / Redraft from the dashboard. If a draft is already running this one is dropped (TaskLockedException)."""
+    e = Edition.objects.select_related("client").get(pk=edition_id)
+    try:
+        harness.draft_client(e.client, e)
+    except Exception as ex:
+        logger.exception("draft now failed for edition %s", e.pk)
+        _failed("draft", ex, e.client)
 
 
 @db_periodic_task(crontab(minute="*/15"))

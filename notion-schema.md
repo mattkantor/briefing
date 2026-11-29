@@ -41,7 +41,7 @@ Rows you don't want simply stay `New`; they are never re-added because their Lin
 
 ## Newsletters database
 
-One database under NewsBot, one row per monthly issue (sent the first Tuesday of the month). Django creates the row as **Planning** at the first weekly collect after the previous issue, and refreshes its Theme ideas after every collect. Fill in Theme and Intro any time before the draft runs (08:00 the Friday before the send). Leave the page body empty until then: the page body is the letter (welcome paragraph first), without the "Subject:" line. Draft subpages under client pages are the old format: kept, but no longer created.
+One database under NewsBot, one row per monthly issue (sent the first Tuesday of the month). Django creates the row as **Planning** at the first weekly collect after the previous issue, and refreshes its Theme ideas after every collect. Fill in Theme, Intro and Signoff any time before the draft runs (08:00 the Friday before the send). Leave the page body empty until then: the page body is the letter (welcome paragraph first), without the "Subject:" line. Draft subpages under client pages are the old format: kept, but no longer created.
 
 | Property | Type | Written by |
 |---|---|---|
@@ -51,7 +51,9 @@ One database under NewsBot, one row per monthly issue (sent the first Tuesday of
 | Theme ideas | text | Django, after each weekly collect: 2–3 suggested themes with what's trending |
 | Theme | text | Matt (optional). The draft builds the letter around it; empty = Claude picks |
 | Intro | text | Matt (optional). Put at the top of the letter word for word; blank line between paragraphs. Empty = Claude writes the welcome |
+| Signoff | text | Matt (optional). Put at the end of the letter word for word, by Django after the draft; blank line between paragraphs. Empty = Claude writes the sign-off |
 | Subject | text | draft skill; Matt may edit |
+| Preview text | text | draft skill; Matt may edit. The inbox preview line next to the subject |
 | Status | select: Planning, Drafting, Draft, Approved, Sent, Failed | Django sets Planning, Drafting, Draft, Sent, Failed; Matt sets Approved |
 | Sent at | date | Django |
 | Send error | text | Django |
@@ -79,3 +81,11 @@ Journals are domains Perplexity should search specifically (max 20).
 - The user, by hand.
 
 Notion cannot enforce unique Links, so every writer must check the existing Links before adding a row.
+
+## Dashboard workflow
+
+In the 7 days before a send, the admin dashboard shows a checklist per client (worked out from this database, the articles and the test emails). Its buttons:
+
+- **Draft now**: draft this edition immediately (after a Re-pick, or to draft before Friday). The Friday draft then skips it.
+- **Send test** / **Mark test good**: a test to `TEST_TO`. A test counts only while the letter, Subject and Preview text are unchanged.
+- **Redraft**: same articles, new letter. **Re-pick articles**: this edition's articles go back to New; pick again, then Draft now. Both clear the page body, Subject and Preview text, set Status back to Planning, and keep Theme, Intro and Signoff. Older Shared articles are never touched.

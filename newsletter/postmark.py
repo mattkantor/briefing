@@ -12,18 +12,17 @@ def _headers():
     return {"X-Postmark-Server-Token": settings.POSTMARK_SERVER_TOKEN, "Accept": "application/json"}
 
 
-def send_email(to, subject, html, text):
-    """Send one message; returns the Postmark MessageID.
+def send_email(to, model):
+    """Send one message through the Briefing template; model is its TemplateModel. Returns the MessageID.
 
     Network/timeout errors and 5xx raise httpx.TransportError (outcome unknown: the Delivery stays
     pending); 4xx and API error codes raise PostmarkRejected (safe to retry).
     """
-    r = httpx.post(BASE + "/email", headers=_headers(), timeout=30, json={
+    r = httpx.post(BASE + "/email/withTemplate", headers=_headers(), timeout=30, json={
         "From": f"{settings.FROM_NAME} <{settings.FROM_EMAIL}>",
         "To": to,
-        "Subject": subject,
-        "HtmlBody": html,
-        "TextBody": text,
+        "TemplateAlias": settings.POSTMARK_TEMPLATE,
+        "TemplateModel": model,
         "TrackOpens": True,
         "TrackLinks": "HtmlAndText",
         "MessageStream": "outbound",

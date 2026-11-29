@@ -152,3 +152,44 @@ def test_subject_kept_if_claimed_mid_sync(client_, settings):
         sync.sync_editions()
     e.refresh_from_db()
     assert e.subject == "Snapshot" and e.notion_status == "Approved" and e.status == "sending"
+
+
+def test_signoff_and_content_hash_mirrored(client_, settings):
+    from newsletter import render
+    settings.NOTION_NEWSLETTERS_DB = "nl"
+    e = mk_edition(client_)
+    row = ed_row("e1", subject="Subj")
+    row["properties"]["Signoff"] = {"rich_text": [{"plain_text": "Cheers, Matt"}]}
+    row["properties"]["Preview text"] = {"rich_text": [{"plain_text": "Pv"}]}
+    blocks = [{"type": "paragraph", "paragraph": {"rich_text": [{"type": "text", "plain_text": "Hi"}]}}]
+    with patch("newsletter.sync.notion.query_database", return_value=[row]), \
+         patch("newsletter.sync.notion.get_blocks", return_value=blocks):
+        sync.sync_editions()
+    e.refresh_from_db()
+    assert e.signoff == "Cheers, Matt"
+    assert e.content_hash == render.fingerprint("<p>Hi</p>", "Hi", "Subj", "Pv")
+
+
+def test_sent_edition_hash_frozen(client_, settings):
+    settings.NOTION_NEWSLETTERS_DB = "nl"
+    e = mk_edition(client_, status="sent")
+    Edition.objects.filter(pk=e.pk).update(content_hash="old")
+    with patch("newsletter.sync.notion.query_database", return_value=[ed_row("e1")]), \
+         patch("newsletter.sync.notion.get_blocks", return_value=[]):
+        sync.sync_editions()
+    e.refresh_from_db()
+    assert e.content_hash == "old"
+
+
+def test_edition_deleted_in_notion_flagged(client_, settings):
+    settings.NOTION_NEWSLETTERS_DB = "nl"
+    gone, kept = mk_edition(client_, "gone"), mk_edition(client_, "kept")
+    with patch("newsletter.sync.notion.query_database", return_value=[ed_row("kept")]), \
+         patch("newsletter.sync.notion.get_blocks", return_value=[]):
+        sync.sync_editions()
+    assert Edition.objects.get(pk=gone.pk).missing_in_notion
+    assert not Edition.objects.get(pk=kept.pk).missing_in_notion
+    with patch("newsletter.sync.notion.query_database", return_value=[ed_row("gone"), ed_row("kept")]), \
+         patch("newsletter.sync.notion.get_blocks", return_value=[]):
+        sync.sync_editions()  # restored from the trash
+    assert not Edition.objects.get(pk=gone.pk).missing_in_notion

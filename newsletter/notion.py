@@ -92,3 +92,7 @@ def date_prop(dt):
 def plain(prop):
     items = (prop or {}).get("title") or (prop or {}).get("rich_text") or []
     return "".join(i.get("plain_text", "") for i in items)
+
+
+def delete_block(block_id):
+    return _req("DELETE", f"/blocks/{block_id}")

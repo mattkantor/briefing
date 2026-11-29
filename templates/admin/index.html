@@ -9,6 +9,11 @@
 
 {% block content %}
     <div class="flex flex-col gap-6 mb-8">
+        <form id="workflow" method="post" class="hidden">{% csrf_token %}</form>
+        {% for cl in checklists %}
+            {% include "admin/workflow_card.html" with form_id="workflow" %}
+        {% endfor %}
+
         {% component "unfold/components/table.html" with table=clients_table title="This month's issues" %}{% endcomponent %}
         <p class="text-subtle">Last collect: {{ last_collect }}</p>
     </div>

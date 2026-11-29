@@ -133,3 +133,12 @@ def test_locked_is_quiet(monkeypatch):
 
     monkeypatch.setattr(tasks.events, "fetch_events", locked)
     tasks.events_task.call_local()  # must not raise
+
+
+def test_draft_not_due_when_drafted_early():
+    from newsletter.models import Edition
+    c = Client.objects.create(name="C")
+    e = Edition.objects.create(client=c, send_at=datetime(2026, 12, 1, 9, tzinfo=TZ), status="awaiting_approval")
+    assert not tasks.draft_due(c, at(27, 9))
+    Edition.objects.filter(pk=e.pk).update(status="planning")  # reset: Friday drafts it again
+    assert tasks.draft_due(c, at(27, 9))

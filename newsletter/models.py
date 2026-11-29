@@ -65,8 +65,10 @@ class Edition(models.Model):
     notion_url = models.URLField(max_length=1000, blank=True)
     title = models.CharField(max_length=500, blank=True)
     subject = models.CharField(max_length=500, blank=True)
+    preview_text = models.CharField(max_length=500, blank=True)  # inbox preview line, from Notion
     theme = models.TextField(blank=True)  # mirror of Notion's Theme / Intro, for the admin dashboard
     intro = models.TextField(blank=True)
+    signoff = models.TextField(blank=True)  # mirror of Notion's Signoff; Django appends it after the draft
     notion_status = models.CharField(max_length=50, blank=True)  # Drafting, Draft, Approved, Sent, Failed
     send_at = models.DateTimeField()
     status = models.CharField(max_length=20, choices=Status.choices, default=Status.DRAFTING)
@@ -74,6 +76,12 @@ class Edition(models.Model):
     html = models.TextField(blank=True)
     text = models.TextField(blank=True)
     sent_at = models.DateTimeField(null=True, blank=True)
+    # workflow: a test counts only while the email is unchanged since (content_hash is set by sync)
+    test_sent_at = models.DateTimeField(null=True, blank=True)
+    test_ok_at = models.DateTimeField(null=True, blank=True)
+    test_hash = models.CharField(max_length=64, blank=True)
+    content_hash = models.CharField(max_length=64, blank=True)
+    missing_in_notion = models.BooleanField(default=False)  # page deleted/trashed: never drafted into or sent
 
     def __str__(self):
         return self.title or f"Edition {self.pk}"

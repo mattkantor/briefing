@@ -298,3 +298,44 @@ def test_planning_skips_send_already_drafted(client_, env):
     env["create"].return_value = {"id": "p2", "url": "https://n/p2"}
     p = harness.planning_edition(client_)
     assert p.pk != e.pk and p.send_at > e.send_at and p.status == "planning"
+
+
+def test_signoff_appended_after_draft(client_, env):
+    env["page"].return_value = {"properties": {"Signoff": rt("Talk soon,\n\nMatt")}}
+    e = harness.draft_client(client_)
+    assert e.status == "awaiting_approval"
+    blocks = env["append"].call_args.args[1]  # the only append: no intro
+    assert [b["paragraph"]["rich_text"][0]["text"]["content"] for b in blocks] == ["Talk soon,", "Matt"]
+    assert "Talk soon,\n\nMatt" in env["run"].call_args.kwargs["input"]
+
+
+def test_no_signoff_on_failed_draft(client_, env):
+    env["page"].return_value = {"properties": {"Signoff": rt("Matt")}}
+    env["run"].return_value = subprocess.CompletedProcess([], 1, stdout="", stderr="")
+    assert harness.draft_client(client_).status == "draft_failed"
+    env["append"].assert_not_called()
+
+
+def test_draft_given_planning_edition(client_, env):
+    from datetime import timedelta
+    e = Edition.objects.create(client=client_, notion_page_id="px", send_at=timezone.now() + timedelta(days=3), status="planning")
+    out = harness.draft_client(client_, e)
+    assert out.pk == e.pk and out.status == "awaiting_approval"
+    env["create"].assert_not_called()
+    assert "px" in env["run"].call_args.kwargs["input"]
+
+
+def test_retry_keeps_signoff(client_, env):
+    env["page"].return_value = {"properties": {"Signoff": rt("S1")}}
+    env["run"].return_value = subprocess.CompletedProcess([], 1, stdout="", stderr="")
+    harness.draft_client(client_)
+    env["create"].return_value = {"id": "p2", "url": "https://n/p2"}
+    harness.planning_edition(client_)
+    assert env["create"].call_args.args[1]["Signoff"]["rich_text"][0]["text"]["content"] == "S1"
+
+
+def test_planning_skips_deleted_page(client_, env):
+    old = harness.planning_edition(client_)
+    Edition.objects.filter(pk=old.pk).update(missing_in_notion=True)
+    env["create"].return_value = {"id": "p2", "url": "https://n/p2"}
+    assert harness.planning_edition(client_).notion_page_id == "p2"

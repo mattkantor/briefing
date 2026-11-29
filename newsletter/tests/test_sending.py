@@ -15,10 +15,11 @@ from newsletter.models import Client, Delivery, Edition, Recipient
 pytestmark = pytest.mark.django_db
 
 
-def page(status="Approved", subject="Hello"):
+def page(status="Approved", subject="Hello", preview="Worth a look"):
     return {"id": "p1", "properties": {
         "Status": {"select": {"name": status}},
         "Subject": {"rich_text": [{"plain_text": subject}]},
+        "Preview text": {"rich_text": [{"plain_text": preview}]},
     }}
 
 
@@ -258,18 +259,22 @@ def test_snapshot_used_on_retry(ed, m):
     m.send.reset_mock()
     m.send.side_effect = lambda to, *a: "id"
     sending.retry_failed(ed)
-    to, subject, html, text = m.send.call_args.args
-    assert (to, subject, html, text) == ("a@x.com", "Hello", ed.html, ed.text)
+    to, model = m.send.call_args.args
+    assert to == "a@x.com"
+    assert (model["subject"], model["preview_text"], model["briefing_html"], model["briefing_text"]) == \
+        ("Hello", "Worth a look", ed.html, ed.text)
     m.get_blocks.assert_called_once()
 
 
 def test_send_test_only_test_to(ed, m):
     call_command("send_test", str(ed.pk))
-    to, subject, html, text = m.send.call_args.args
-    assert m.send.call_count == 1 and to == "test@x.com" and subject == "[TEST] Hello" and "Hi" in html
+    to, model = m.send.call_args.args
+    assert m.send.call_count == 1 and to == "test@x.com" and model["subject"] == "[TEST] Hello"
+    assert "Hi" in model["briefing_html"] and model["preview_text"] == "Worth a look"
     assert not Delivery.objects.exists() and Edition.objects.count() == 1
     ed.refresh_from_db()
     assert ed.status == "awaiting_approval" and ed.html == ""
+    assert ed.test_sent_at and ed.test_ok_at is None and len(ed.test_hash) == 64  # the test is recorded
     m.update_page.assert_not_called()
 
 
@@ -292,17 +297,20 @@ def test_postmark_send_email(settings):
     settings.POSTMARK_SERVER_TOKEN, settings.FROM_EMAIL, settings.FROM_NAME = "tok", "m@x.com", "Matt"
     req = httpx.Request("POST", "https://api.postmarkapp.com/email")
     with patch("newsletter.postmark.httpx.post", return_value=httpx.Response(200, json={"ErrorCode": 0, "MessageID": "mid"}, request=req)) as p:
-        assert postmark.send_email("a@x.com", "S", "<p>h</p>", "h") == "mid"
+        assert postmark.send_email("a@x.com", {"subject": "S"}) == "mid"
+    assert p.call_args.args[0].endswith("/email/withTemplate")
     body = p.call_args.kwargs["json"]
     assert body["From"] == "Matt <m@x.com>" and body["To"] == "a@x.com"
+    assert body["TemplateAlias"] == "next-version-briefing" and body["TemplateModel"] == {"subject": "S"}
+    assert "Subject" not in body and "HtmlBody" not in body
     assert body["TrackOpens"] is True and body["TrackLinks"] == "HtmlAndText" and body["MessageStream"] == "outbound"
     assert p.call_args.kwargs["headers"]["X-Postmark-Server-Token"] == "tok"
     with patch("newsletter.postmark.httpx.post", return_value=httpx.Response(422, text="nope", request=req)):
         with pytest.raises(postmark.PostmarkRejected, match="422: nope"):
-            postmark.send_email("a@x.com", "S", "h", "h")
+            postmark.send_email("a@x.com", {})
     with patch("newsletter.postmark.httpx.post", return_value=httpx.Response(200, json={"ErrorCode": 406, "Message": "inactive"}, request=req)):
         with pytest.raises(postmark.PostmarkRejected, match="inactive"):
-            postmark.send_email("a@x.com", "S", "h", "h")
+            postmark.send_email("a@x.com", {})
 
 
 def fail_a(m):
@@ -374,4 +382,35 @@ def test_claimed_elsewhere_skipped(ed, m):
 def test_postmark_5xx_is_unknown_4xx_rejected(settings, code, exc):
     resp = httpx.Response(code, text="err", request=httpx.Request("POST", postmark.BASE + "/email"))
     with patch("newsletter.postmark.httpx.post", return_value=resp), pytest.raises(exc):
-        postmark.send_email("a@b.co", "s", "<p>h</p>", "h")
+        postmark.send_email("a@b.co", {"subject": "s"})
+
+
+def test_template_model_per_recipient(ed, m, settings):
+    settings.BRIEFING_MAILING_ADDRESS = "1 Main St"
+    Recipient.objects.filter(email="a@x.com").update(name="Jane Smith")
+    sending.send_due()
+    models = {c.args[0]: c.args[1] for c in m.send.call_args_list}
+    a, b = models["a@x.com"], models["b@x.com"]
+    assert a["recipient_name"] == "Jane Smith" and b["recipient_name"] == "b@x.com"  # no name: their email
+    assert a["company_name"] == "C" and a["mailing_address"] == "1 Main St"
+    assert a["edition"] == f"{timezone.localtime(ed.send_at):%B %Y}".upper()
+    assert a["unsubscribe_url"] == "mailto:matt@x.com?subject=Unsubscribe"
+    assert a["briefing_html"] == b["briefing_html"] and "<p>Hi</p>" in a["briefing_html"]
+
+
+def test_send_test_refuses_undrafted(ed, m):
+    m.get_blocks.return_value = []
+    with pytest.raises(CommandError, match="no letter"):
+        call_command("send_test", str(ed.pk))
+    m.send.assert_not_called()
+
+
+def test_deleted_edition_never_sent(ed, m):
+    # Notion still serves a trashed page (Status may say Approved); a deleted letter must not go out
+    m.get_page.return_value = {**page(), "in_trash": True}
+    Edition.objects.filter(pk=ed.pk).update(missing_in_notion=True)
+    assert sending.send_due() == 0
+    m.send.assert_not_called()
+    Edition.objects.filter(pk=ed.pk).update(missing_in_notion=False)
+    assert sending.send_due() == 0  # trashed but sync hasn't caught up yet
+    m.send.assert_not_called()

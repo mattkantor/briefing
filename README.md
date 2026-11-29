@@ -13,6 +13,7 @@ Django + Huey newsletter app. Local on the Mac, Docker on a DigitalOcean Droplet
 - `ANTHROPIC_API_KEY`: for the `claude` CLI that runs collect and draft.
 - `PERPLEXITY_API_KEY`: for the collect search script.
 - `POSTMARK_SERVER_TOKEN`, `FROM_EMAIL`, `FROM_NAME`: sending (sender verified in Postmark).
+- `POSTMARK_TEMPLATE`: alias of the Briefing template (default `next-version-briefing`). `BRIEFING_LOGO_URL`, `BRIEFING_LINKEDIN_URL`, `BRIEFING_BOOKING_URL`, `BRIEFING_MAILING_ADDRESS`: the template's header and footer.
 - `TEST_TO`: the only address `send_test` sends to.
 - `SEND_ENABLED`: `true` to send real editions. Leave unset until the go-live gate below.
 - `ALLOWED_HOSTS`, `ADMIN_HOST`: Droplet only (the admin hostname).
@@ -48,7 +49,7 @@ Redeploy: `git pull && make rebuild` (tags the Sentry release with the commit)
 - Share the NewsBot page with the integration.
 - The Newsletters database sits directly under NewsBot. Its title property must be named `Title`.
 - Its `Status` select has the options Planning, Drafting, Draft, Approved, Sent, Failed.
-- It has text properties `Theme ideas`, `Theme` and `Intro` (see notion-schema.md).
+- It has text properties `Theme ideas`, `Theme`, `Intro`, `Signoff` and `Preview text` (see notion-schema.md).
 - Its `Client` select has one option per client, matching each Client's `notion_option` in admin.
 
 ### Go-live gate

@@ -56,7 +56,11 @@ def sync_articles(client):
 def sync_editions():
     if not settings.NOTION_NEWSLETTERS_DB:
         return
-    for row in notion.query_database(settings.NOTION_NEWSLETTERS_DB):
+    rows = notion.query_database(settings.NOTION_NEWSLETTERS_DB)  # trashed pages aren't returned
+    seen = [r["id"] for r in rows]
+    Edition.objects.filter(notion_page_id__in=seen).update(missing_in_notion=False)
+    Edition.objects.exclude(notion_page_id__in=seen).exclude(notion_page_id=None).update(missing_in_notion=True)
+    for row in rows:
         e = Edition.objects.filter(notion_page_id=row["id"]).first()
         if not e:
             UnmatchedNotionRow.objects.update_or_create(
@@ -67,16 +71,22 @@ def sync_editions():
         # write by filter, never e.save(): send_due may claim the row after we loaded it
         Edition.objects.filter(pk=e.pk).update(
             notion_url=row.get("url", ""), title=_text(row, "Title"), notion_status=_select(row, "Status"),
-            theme=_text(row, "Theme"), intro=_text(row, "Intro"),
+            theme=_text(row, "Theme"), intro=_text(row, "Intro"), signoff=_text(row, "Signoff"),
         )
         # once claimed, subject and articles are the send snapshot
-        if not Edition.objects.filter(pk=e.pk).exclude(status__in=FROZEN).update(subject=_text(row, "Subject")):
+        subject, preview = _text(row, "Subject").strip(), _text(row, "Preview text").strip()
+        if not Edition.objects.filter(pk=e.pk).exclude(status__in=FROZEN).update(
+                subject=subject, preview_text=preview):
             continue
         try:
-            urls = render.links(notion.get_blocks(row["id"]))
+            blocks = notion.get_blocks(row["id"])
+            urls = render.links(blocks)
+            html, text = render.render(blocks)
         except render.UnsupportedBlock:
             continue  # send path reports the block error
         e.articles.set(Article.objects.filter(client=e.client, link__in=urls))
+        Edition.objects.filter(pk=e.pk).exclude(status__in=FROZEN).update(
+            content_hash=render.fingerprint(html, text, subject, preview))
 
 
 def sync_all():

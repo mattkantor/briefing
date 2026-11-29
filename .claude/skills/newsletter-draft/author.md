@@ -30,6 +30,6 @@ as the reason I can see the machinery, never as a résumé.
 - Shared history with the reader's own company comes only from that client's Notion Profile.
 
 ## Sign-off
-Matt Kantor
-Next Version Partners
-647.993.3663
+only sign off with my name below, no other sales or pushy jargon or anything else:
+
+Matt 

@@ -55,6 +55,12 @@ FROM_NAME = os.environ.get("FROM_NAME") or "Matt Kantor"
 NOTION_TOKEN = os.environ.get("NOTION_TOKEN", "")
 NOTION_NEWSLETTERS_DB = os.environ.get("NOTION_NEWSLETTERS_DB", "")
 POSTMARK_SERVER_TOKEN = os.environ.get("POSTMARK_SERVER_TOKEN", "")
+POSTMARK_TEMPLATE = os.environ.get("POSTMARK_TEMPLATE") or "next-version-briefing"  # Postmark template alias
+# same in every letter; filled into the template's header and footer
+BRIEFING_LOGO_URL = os.environ.get("BRIEFING_LOGO_URL", "")
+BRIEFING_LINKEDIN_URL = os.environ.get("BRIEFING_LINKEDIN_URL", "")
+BRIEFING_BOOKING_URL = os.environ.get("BRIEFING_BOOKING_URL", "")
+BRIEFING_MAILING_ADDRESS = os.environ.get("BRIEFING_MAILING_ADDRESS", "")
 
 HARNESS_TIMEOUT = 3600
 # Tool names: "API-" + operationId from the OpenAPI spec bundled in @notionhq/notion-mcp-server@2.6.1
@@ -139,6 +145,35 @@ UNFOLD = {
     "SITE_TITLE": "Newsletter",
     "SITE_HEADER": "Newsletter",
     "DASHBOARD_CALLBACK": "newsletter.admin.dashboard_callback",
+    # Tailwind blue (accent) on slate (grays)
+    "COLORS": {
+        "primary": {
+            "50": "oklch(97% .014 254.604)",
+            "100": "oklch(93.2% .032 255.585)",
+            "200": "oklch(88.2% .059 254.128)",
+            "300": "oklch(80.9% .105 251.813)",
+            "400": "oklch(70.7% .165 254.624)",
+            "500": "oklch(62.3% .214 259.815)",
+            "600": "oklch(54.6% .245 262.881)",
+            "700": "oklch(48.8% .243 264.376)",
+            "800": "oklch(42.4% .199 265.638)",
+            "900": "oklch(37.9% .146 265.522)",
+            "950": "oklch(28.2% .091 267.935)",
+        },
+        "base": {
+            "50": "oklch(98.4% .003 247.858)",
+            "100": "oklch(96.8% .007 247.896)",
+            "200": "oklch(92.9% .013 255.508)",
+            "300": "oklch(86.9% .022 252.894)",
+            "400": "oklch(70.4% .04 256.788)",
+            "500": "oklch(55.4% .046 257.417)",
+            "600": "oklch(44.6% .043 257.281)",
+            "700": "oklch(37.2% .044 257.287)",
+            "800": "oklch(27.9% .041 260.031)",
+            "900": "oklch(20.8% .042 265.755)",
+            "950": "oklch(12.9% .042 264.695)",
+        },
+    },
 }
 
 HUEY = SqliteHuey(filename=str(DATA_DIR / "huey.db"))
