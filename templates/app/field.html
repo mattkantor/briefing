@@ -1,0 +1,6 @@
+<div class="{% if field.field.widget.input_type == 'checkbox' %}flex items-center gap-2{% else %}flex flex-col gap-1{% endif %}">
+  {% if field.field.widget.input_type == 'checkbox' %}{{ field }}<label for="{{ field.id_for_label }}" class="text-sm">{{ field.label }}</label>
+  {% else %}<label for="{{ field.id_for_label }}" class="text-sm text-muted">{{ field.label }}</label>{{ field }}{% endif %}
+  {% if field.help_text %}<p class="text-xs text-muted">{{ field.help_text }}</p>{% endif %}
+  {{ field.errors }}
+</div>

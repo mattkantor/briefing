@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}{% if client %}{{ client.name }} · {% endif %}Newsletter{% endblock %}</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;1,6..72,400&display=swap" rel="stylesheet">
+  <script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4.1.11/dist/index.global.js"></script>
+  <script src="https://unpkg.com/htmx.org@2.0.4/dist/htmx.min.js"></script>
+  <style type="text/tailwindcss">
+    @theme {
+      --font-sans: "Instrument Sans", ui-sans-serif, system-ui, sans-serif;
+      --font-serif: "Newsreader", Georgia, serif;
+      --color-ink: #1c2230;
+      --color-muted: #5f6878;
+      --color-desk: #edf0f4;
+      --color-paper: #ffffff;
+      --color-line: #d8dde5;
+      --color-moss: #2f6b4f;
+      --color-seal: #8a2b3a;
+      --color-seal-soft: #f6e9ec;
+    }
+    @layer components {
+      .input { @apply w-full rounded-md border border-line bg-paper px-3 py-2 text-sm text-ink outline-none focus:border-ink/40 focus:ring-2 focus:ring-ink/10; }
+      .btn { @apply inline-flex items-center gap-1.5 rounded-md border border-line bg-paper px-3 py-1.5 text-sm font-medium text-ink hover:bg-desk focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink disabled:opacity-50 disabled:cursor-not-allowed; }
+      .btn-primary { @apply border-ink bg-ink text-paper hover:bg-ink/90; }
+      .btn-seal { @apply border-seal bg-seal text-paper hover:bg-seal/90; }
+      .tab { @apply border-b-2 border-transparent px-1 pb-2 text-sm text-muted hover:text-ink; }
+      .tab-on { @apply border-ink text-ink font-medium; }
+      .errorlist { @apply mt-1 text-sm text-seal; }
+      .letter { @apply font-serif text-[1.0625rem] leading-[1.7] text-ink; }
+      .letter p { @apply my-4; }
+      .letter h2 { @apply mt-6 mb-2 text-xl font-medium; }
+      .letter h3 { @apply mt-5 mb-2 text-lg font-medium; }
+      .letter a { @apply text-ink underline decoration-ink/30 underline-offset-2; }
+      .letter ul { @apply my-4 list-disc pl-6; }
+      .letter ol { @apply my-4 list-decimal pl-6; }
+      .letter blockquote { @apply my-4 border-l-2 border-line pl-4 text-muted italic; }
+      .letter img { @apply my-4 max-w-full rounded; }
+      .letter [data-callout] { @apply my-4 rounded-r border-l-4 border-ink/70 bg-desk px-4 py-1; }
+    }
+  </style>
+  {% block head %}{% endblock %}
+</head>
+<body class="min-h-screen bg-desk font-sans text-ink antialiased" hx-headers='{"X-CSRFToken": "{{ csrf_token }}"}'>
+  <header class="sticky top-0 z-20 flex h-14 items-center gap-4 border-b border-line bg-desk/95 px-4 backdrop-blur md:px-6">
+    <a href="/" class="font-serif text-lg font-medium tracking-tight">The Briefing</a>
+    <form method="get" class="ml-2">
+      <label class="sr-only" for="month">Month</label>
+      <select id="month" class="rounded-md border border-line bg-paper px-2 py-1 text-sm"
+              onchange="location.href = '/' + this.value + '/{{ client.pk|default:sidebar.0.client.pk }}/'">
+        {% for value, label in months %}<option value="{{ value }}" {% if value == month_s %}selected{% endif %}>{{ label }}</option>{% endfor %}
+      </select>
+    </form>
+    <nav class="ml-auto flex items-center gap-4 text-sm">
+      <a href="{% url 'app:activity' %}" class="text-muted hover:text-ink">Activity</a>
+      <a href="/admin/" class="text-muted hover:text-ink">Settings</a>
+    </nav>
+  </header>
+
+  <div class="flex">
+    <aside class="sticky top-14 hidden h-[calc(100vh-3.5rem)] w-60 shrink-0 flex-col border-r border-line px-3 py-4 md:flex">
+      <p class="px-2 pb-2 text-xs text-muted">{{ month|date:"F Y" }}</p>
+      <ul class="flex flex-col gap-0.5">
+        {% for s in sidebar %}
+          <li>
+            <a href="{{ s.url }}" class="block rounded-md px-2 py-2 {% if client and s.client.pk == client.pk %}bg-paper shadow-[0_1px_0_var(--color-line)]{% else %}hover:bg-paper/60{% endif %}">
+              <span class="block text-sm font-medium">{{ s.client.name }}</span>
+              <span class="flex items-center gap-1.5 text-xs {% if s.done %}text-moss{% else %}text-muted{% endif %}">
+                {% if not s.done %}<span class="size-1.5 rounded-full bg-seal" aria-hidden="true"></span>{% endif %}{{ s.label }}
+              </span>
+            </a>
+          </li>
+        {% empty %}
+          <li class="px-2 text-sm text-muted">No clients yet.</li>
+        {% endfor %}
+      </ul>
+      <a href="{% url 'app:client_new' %}" class="mt-3 rounded-md px-2 py-2 text-sm text-muted hover:bg-paper/60 hover:text-ink">+ Add a client</a>
+    </aside>
+
+    <main class="min-w-0 flex-1 px-4 py-6 md:px-8">
+      {% if messages %}
+        <div class="mb-4 flex flex-col gap-2">
+          {% for m in messages %}<p class="rounded-md border border-line bg-paper px-3 py-2 text-sm {% if m.tags == 'error' %}text-seal{% endif %}">{{ m }}</p>{% endfor %}
+        </div>
+      {% endif %}
+      {% if client and not new %}
+        <div class="mb-6">
+          <h1 class="font-serif text-2xl font-medium tracking-tight">{{ client.name }}</h1>
+          <nav class="mt-3 flex gap-5 border-b border-line">
+            <a class="tab {% if tab == 'issue' %}tab-on{% endif %}" href="{% url 'app:issue' month_s client.pk %}">{{ month|date:"F" }} issue</a>
+            <a class="tab {% if tab == 'past' %}tab-on{% endif %}" href="{% url 'app:past' client.pk %}?month={{ month_s }}">Past editions</a>
+            <a class="tab {% if tab == 'recipients' %}tab-on{% endif %}" href="{% url 'app:recipients' client.pk %}?month={{ month_s }}">Recipients</a>
+            <a class="tab {% if tab == 'settings' %}tab-on{% endif %}" href="{% url 'app:client_settings' client.pk %}?month={{ month_s }}">Client settings</a>
+          </nav>
+        </div>
+      {% endif %}
+      {% block content %}{% endblock %}
+    </main>
+  </div>
+  {% block scripts %}{% endblock %}
+</body>
+</html>

@@ -1,0 +1,26 @@
+{% extends "app/base.html" %}
+{% block content %}
+  <div class="grid gap-8 lg:grid-cols-[minmax(0,42rem)_1fr]">
+    <article class="rounded-lg border border-line bg-paper px-8 py-6">
+      <p class="text-sm text-muted">{% if e.sent_at %}Sent {{ e.sent_at|date:"l, F j, Y \a\t g:i a" }}{% else %}Not sent{% endif %}</p>
+      <h2 class="mt-1 font-serif text-xl font-medium">{{ e.subject|default:e.title }}</h2>
+      {% if e.preview_text %}<p class="text-sm text-muted">{{ e.preview_text }}</p>{% endif %}
+      <div class="letter mt-4">{{ e.body|safe }}</div>
+    </article>
+    <section>
+      <h2 class="mb-2 font-medium">Who got it</h2>
+      <p class="mb-3 text-sm text-muted">{{ e.delivered }} delivered, {{ e.opened }} opened, {{ e.clicked }} clicked.</p>
+      <table class="w-full text-sm">
+        <tbody>
+          {% for d in rows %}
+            <tr class="border-b border-line">
+              <td class="py-2 pr-3">{{ d.recipient.name|default:d.recipient.email }}<span class="block text-xs text-muted">{{ d.recipient.email }}</span></td>
+              <td class="py-2 pr-3 {% if d.status != 'sent' or d.bounces %}text-seal{% endif %}">{% if d.bounces %}bounced{% else %}{{ d.status }}{% endif %}{% if d.error %}<span class="block text-xs">{{ d.error|truncatechars:80 }}</span>{% endif %}</td>
+              <td class="py-2 text-right text-muted tabular-nums">{% if d.opens %}opened{% endif %}{% if d.clicks %} · {{ d.clicks }} click{{ d.clicks|pluralize }}{% endif %}</td>
+            </tr>
+          {% empty %}<tr><td class="py-3 text-muted">No deliveries.</td></tr>{% endfor %}
+        </tbody>
+      </table>
+    </section>
+  </div>
+{% endblock %}

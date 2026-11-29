@@ -1,0 +1,23 @@
+{% extends "app/base.html" %}
+{% block content %}
+  <div class="max-w-4xl">
+    <table class="w-full text-sm">
+      <thead class="text-left text-muted">
+        <tr class="border-b border-line"><th class="py-2 pr-3 font-normal">Name</th><th class="py-2 pr-3 font-normal">Email</th><th class="py-2 pr-3 font-normal">Reader notes</th><th class="py-2 pr-3 font-normal">Active</th><th></th></tr>
+      </thead>
+      <tbody>
+        {% for r in rows %}{% include "app/recipient_row.html" %}{% empty %}
+          <tr><td colspan="5" class="py-6 text-muted">No recipients yet. Add the first one below.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    <p class="mt-2 text-xs text-muted">Reader notes shape the letter; the letter never mentions them. Someone who has received an issue can't be deleted, so untick Active instead.</p>
+
+    <h2 class="mt-8 mb-3 font-medium">Add a recipient</h2>
+    <form method="post" class="grid max-w-2xl gap-3 md:grid-cols-2">
+      {% csrf_token %}
+      {% for field in form %}<div class="{% if field.name == 'reader_notes' %}md:col-span-2{% endif %}">{% include "app/field.html" %}</div>{% endfor %}
+      <div><button class="btn btn-primary">Add recipient</button></div>
+    </form>
+  </div>
+{% endblock %}

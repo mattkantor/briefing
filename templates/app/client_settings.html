@@ -1,0 +1,11 @@
+{% extends "app/base.html" %}
+{% block content %}
+  {% if new %}<h1 class="mb-6 font-serif text-2xl font-medium tracking-tight">Add a client</h1>{% endif %}
+  <form method="post" class="flex max-w-xl flex-col gap-4">
+    {% csrf_token %}
+    {{ form.non_field_errors }}
+    {% for field in form %}{% include "app/field.html" %}{% endfor %}
+    <p class="text-xs text-muted">The client's issue goes out on the first {{ form.instance.get_send_weekday_display|default:"chosen weekday" }} of each month at the send time. You can move a single issue on its own page.</p>
+    <div><button class="btn btn-primary">{% if new %}Add client{% else %}Save settings{% endif %}</button></div>
+  </form>
+{% endblock %}

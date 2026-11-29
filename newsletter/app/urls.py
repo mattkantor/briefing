@@ -1,0 +1,16 @@
+from django.urls import path, re_path
+
+from . import views
+
+app_name = "app"
+urlpatterns = [
+    path("", views.home, name="home"),
+    path("clients/new/", views.client_new, name="client_new"),
+    path("clients/<int:pk>/settings/", views.client_settings, name="client_settings"),
+    path("clients/<int:pk>/recipients/", views.recipients, name="recipients"),
+    path("recipients/<int:pk>/", views.recipient_edit, name="recipient_edit"),
+    path("clients/<int:pk>/past/", views.past, name="past"),
+    path("editions/<int:pk>/", views.edition_detail, name="edition"),
+    path("activity/", views.activity, name="activity"),
+    re_path(r"^(?P<month>\d{4}-\d{2})/(?P<pk>\d+)/$", views.issue, name="issue"),
+]

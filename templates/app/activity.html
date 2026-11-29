@@ -1,0 +1,37 @@
+{% extends "app/base.html" %}
+{% block content %}
+  <h1 class="mb-4 font-serif text-2xl font-medium tracking-tight">Activity</h1>
+  <div class="grid gap-10 xl:grid-cols-2">
+    <section>
+      <h2 class="mb-2 font-medium">Runs</h2>
+      <ul class="flex flex-col">
+        {% for r in runs %}
+          <li class="border-b border-line py-2">
+            <details>
+              <summary class="flex cursor-pointer items-baseline gap-3 text-sm">
+                <span class="w-16 font-medium">{{ r.get_kind_display }}</span>
+                <span class="flex-1 text-muted">{{ r.client.name|default:"All clients" }}</span>
+                <span class="{% if r.finished and r.exit_code == 0 or r.output|slice:':7' == 'skipped' %}text-moss{% elif r.finished %}text-seal{% else %}text-muted{% endif %}">
+                  {% if not r.finished %}running{% elif r.output|slice:':7' == 'skipped' %}skipped{% elif r.exit_code == 0 %}ok{% else %}failed ({{ r.exit_code }}){% endif %}</span>
+                <span class="w-28 text-right text-xs text-muted">{{ r.started|date:"M j, H:i" }}</span>
+              </summary>
+              <pre class="mt-2 max-h-80 overflow-auto rounded bg-paper p-3 text-xs whitespace-pre-wrap">{{ r.output|default:"(no output)" }}</pre>
+            </details>
+          </li>
+        {% empty %}<li class="text-sm text-muted">No runs yet.</li>{% endfor %}
+      </ul>
+    </section>
+    <section>
+      <h2 class="mb-2 font-medium">Delivery problems, last 30 days</h2>
+      <ul class="flex flex-col text-sm">
+        {% for d in problems %}
+          <li class="border-b border-line py-2">
+            <a class="underline decoration-ink/30 underline-offset-2" href="{% url 'app:edition' d.edition.pk %}">{{ d.edition.client.name }}, {{ d.edition.send_at|date:"M Y" }}</a>:
+            {{ d.recipient.email }} <span class="text-seal">{{ d.status }}</span>
+            {% if d.error %}<span class="block text-xs text-muted">{{ d.error|truncatechars:120 }}</span>{% endif %}
+          </li>
+        {% empty %}<li class="text-muted">None.</li>{% endfor %}
+      </ul>
+    </section>
+  </div>
+{% endblock %}

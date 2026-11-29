@@ -1,0 +1,27 @@
+{% extends "app/base.html" %}
+{% block content %}
+  <div class="max-w-4xl">
+    {% if editions %}
+    <table class="w-full text-sm">
+      <thead class="text-left text-muted"><tr class="border-b border-line">
+        <th class="py-2 pr-3 font-normal">Sent</th><th class="py-2 pr-3 font-normal">Subject</th>
+        <th class="py-2 pr-3 text-right font-normal">Delivered</th><th class="py-2 pr-3 text-right font-normal">Opened</th>
+        <th class="py-2 pr-3 text-right font-normal">Clicked</th><th class="py-2 text-right font-normal">Failed or bounced</th></tr></thead>
+      <tbody>
+        {% for e in editions %}
+          <tr class="border-b border-line">
+            <td class="py-2 pr-3 whitespace-nowrap">{% if e.sent_at %}{{ e.sent_at|date:"M j, Y" }}{% else %}<span class="text-muted">{{ e.send_at|date:"M Y" }}, not sent</span>{% endif %}</td>
+            <td class="py-2 pr-3"><a class="underline decoration-ink/30 underline-offset-2" href="{% url 'app:edition' e.pk %}">{{ e.subject|default:e.title }}</a></td>
+            <td class="py-2 pr-3 text-right tabular-nums">{{ e.delivered }}</td>
+            <td class="py-2 pr-3 text-right tabular-nums">{{ e.opened }}</td>
+            <td class="py-2 pr-3 text-right tabular-nums">{{ e.clicked }}</td>
+            <td class="py-2 text-right tabular-nums {% if e.failed or e.bounced %}text-seal{% endif %}">{{ e.failed|add:e.bounced }}</td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    {% else %}
+      <p class="text-sm text-muted">Nothing sent to {{ client.name }} yet.</p>
+    {% endif %}
+  </div>
+{% endblock %}
