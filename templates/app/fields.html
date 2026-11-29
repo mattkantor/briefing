@@ -11,5 +11,5 @@
     {% if has_body %}<p class="text-xs text-muted">The draft put these into the letter. Changing them here only matters for a redraft.</p>{% endif %}
     <label class="flex flex-col gap-1"><span class="text-sm text-muted">Send at</span>
       <input type="datetime-local" name="send_at" class="input" value="{{ e.send_at|date:'Y-m-d\TH:i' }}" {% if e.status == 'sending' or e.status == 'sent' or e.status == 'partial' %}disabled{% endif %}></label>
-    <div><button class="btn">Save</button></div>
+    <div><button class="btn" data-busy="Saving…" data-done="Saved">Save</button></div>
   </form>

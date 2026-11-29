@@ -17,16 +17,16 @@
   </ol>
 
   <div class="flex flex-wrap gap-2">
-    {% if a.draft_now %}<button class="btn btn-seal" hx-post="{% url 'app:action' e.pk 'draft_now' %}" hx-target="#checklist" hx-swap="outerHTML" {% if has_body %}hx-confirm="Replace the letter you've written with a new draft?"{% endif %}>Draft now</button>{% endif %}
-    {% if a.send_test %}<button class="btn {% if steps.6.next %}btn-seal{% endif %}" hx-post="{% url 'app:action' e.pk 'send_test' %}" hx-target="#checklist" hx-swap="outerHTML" data-flush>Send test</button>{% endif %}
-    {% if a.mark_good %}<button class="btn {% if steps.7.next %}btn-seal{% endif %}" hx-post="{% url 'app:action' e.pk 'mark_good' %}" hx-target="#checklist" hx-swap="outerHTML">Mark test good</button>{% endif %}
-    {% if a.approve %}<button class="btn {% if steps.8.next %}btn-seal{% else %}btn-primary{% endif %}" hx-post="{% url 'app:action' e.pk 'approve' %}" hx-target="#checklist" hx-swap="outerHTML" data-flush>Approve</button>{% endif %}
-    {% if a.unapprove %}<button class="btn" hx-post="{% url 'app:action' e.pk 'unapprove' %}" hx-target="#checklist" hx-swap="outerHTML">Unapprove</button>{% endif %}
+    {% if a.draft_now %}<button class="btn btn-seal" hx-post="{% url 'app:action' e.pk 'draft_now' %}" data-busy="Starting the draft…" hx-target="#checklist" hx-swap="outerHTML" {% if has_body %}hx-confirm="Replace the letter you've written with a new draft?"{% endif %}>Draft now</button>{% endif %}
+    {% if a.send_test %}<button class="btn {% if steps.6.next %}btn-seal{% endif %}" hx-post="{% url 'app:action' e.pk 'send_test' %}" data-busy="Sending test…" hx-target="#checklist" hx-swap="outerHTML" data-flush>Send test</button>{% endif %}
+    {% if a.mark_good %}<button class="btn {% if steps.7.next %}btn-seal{% endif %}" hx-post="{% url 'app:action' e.pk 'mark_good' %}" data-busy="Saving…" hx-target="#checklist" hx-swap="outerHTML">Mark test good</button>{% endif %}
+    {% if a.approve %}<button class="btn {% if steps.8.next %}btn-seal{% else %}btn-primary{% endif %}" hx-post="{% url 'app:action' e.pk 'approve' %}" data-busy="Approving…" hx-target="#checklist" hx-swap="outerHTML" data-flush>Approve</button>{% endif %}
+    {% if a.unapprove %}<button class="btn" hx-post="{% url 'app:action' e.pk 'unapprove' %}" data-busy="Unapproving…" hx-target="#checklist" hx-swap="outerHTML">Unapprove</button>{% endif %}
   </div>
   {% if a.redraft or a.repick %}
     <div class="flex flex-wrap gap-2 text-sm">
-      {% if a.redraft %}<button class="btn" hx-post="{% url 'app:action' e.pk 'redraft' %}" hx-target="#checklist" hx-swap="outerHTML" hx-confirm="Replace the letter with a new draft from the same articles? Intro and Signoff come from their boxes; edits to them inside the letter will be replaced.">Redraft</button>{% endif %}
-      {% if a.repick %}<button class="btn" hx-post="{% url 'app:action' e.pk 'repick' %}" hx-target="#checklist" hx-swap="outerHTML" hx-confirm="Clear the letter and set this issue's articles back to New?">Re-pick articles</button>{% endif %}
+      {% if a.redraft %}<button class="btn" hx-post="{% url 'app:action' e.pk 'redraft' %}" data-busy="Clearing the letter…" hx-target="#checklist" hx-swap="outerHTML" hx-confirm="Replace the letter with a new draft from the same articles? Intro and Signoff come from their boxes; edits to them inside the letter will be replaced.">Redraft</button>{% endif %}
+      {% if a.repick %}<button class="btn" hx-post="{% url 'app:action' e.pk 'repick' %}" data-busy="Clearing the letter…" hx-target="#checklist" hx-swap="outerHTML" hx-confirm="Clear the letter and set this issue's articles back to New?">Re-pick articles</button>{% endif %}
     </div>
   {% endif %}
 

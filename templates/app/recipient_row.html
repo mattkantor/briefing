@@ -6,7 +6,7 @@
   <td class="py-2 pr-3 pt-3"><input form="f{{ r.pk }}" name="active" type="checkbox" {% if r.active %}checked{% endif %} aria-label="Active"></td>
   <td class="py-2 whitespace-nowrap">
     <form id="f{{ r.pk }}" hx-post="{% url 'app:recipient_edit' r.pk %}" hx-target="#r{{ r.pk }}" hx-swap="outerHTML">
-      <button class="btn">Save</button>
+      <button class="btn" data-busy="Saving…" data-done="Saved">Save</button>
       {% if saved %}<span class="ml-1 text-xs text-moss">Saved</span>{% endif %}
       {% if r.n %}<span class="ml-1 text-xs text-muted">{{ r.n }} sent</span>{% endif %}
     </form>

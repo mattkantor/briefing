@@ -24,7 +24,7 @@
     }
     @layer components {
       .input { @apply w-full rounded-md border border-line bg-paper px-3 py-2 text-sm text-ink outline-none focus:border-ink/40 focus:ring-2 focus:ring-ink/10; }
-      .btn { @apply inline-flex items-center gap-1.5 rounded-md border border-line bg-paper px-3 py-1.5 text-sm font-medium text-ink hover:bg-desk focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink disabled:opacity-50 disabled:cursor-not-allowed; }
+      .btn { @apply inline-flex cursor-pointer items-center gap-1.5 rounded-md border border-line bg-paper px-3 py-1.5 text-sm font-medium text-ink hover:bg-desk focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink disabled:opacity-60 disabled:cursor-not-allowed; }
       .btn-primary { @apply border-ink bg-ink text-paper hover:bg-ink/90; }
       .btn-seal { @apply border-seal bg-seal text-paper hover:bg-seal/90; }
       .tab { @apply border-b-2 border-transparent px-1 pb-2 text-sm text-muted hover:text-ink; }
@@ -46,6 +46,18 @@
     /* Focus mode on the issue page: just the letter (plain CSS, so it beats the layered utilities) */
     body.focus #nav, body.focus #rail { display: none; }
     body.focus #issue-grid { grid-template-columns: minmax(0, 60rem); justify-content: center; }
+    /* every clickable thing says so */
+    button:not(:disabled), summary, select, [role="tab"], input[type="checkbox"] { cursor: pointer; }
+    .btn.is-busy { cursor: progress; }
+    .spinner { width: .85em; height: .85em; border-radius: 9999px; border: 2px solid currentColor; border-right-color: transparent;
+               display: inline-block; animation: spin .7s linear infinite; }
+    @keyframes spin { to { transform: rotate(360deg); } }
+    /* the result of a button: a short highlight so it's noticed */
+    .flash { animation: flash 1.6s ease-out; }
+    @keyframes flash { from { box-shadow: 0 0 0 4px rgb(47 107 79 / .35); } to { box-shadow: 0 0 0 0 rgb(47 107 79 / 0); } }
+    .flash-error { animation: flash-error 1.6s ease-out; }
+    @keyframes flash-error { from { box-shadow: 0 0 0 4px rgb(138 43 58 / .35); } to { box-shadow: 0 0 0 0 rgb(138 43 58 / 0); } }
+    @media (prefers-reduced-motion: reduce) { .spinner, .flash, .flash-error { animation: none; } }
   </style>
   {% block head %}{% endblock %}
 </head>
@@ -105,6 +117,60 @@
       {% block content %}{% endblock %}
     </main>
   </div>
+  <script>
+    // Button feedback for htmx buttons and forms: a busy label while the request runs, held for at least
+    // MIN_MS so every click visibly registers; disabled meanwhile, so double clicks do nothing.
+    (() => {
+      const MIN_MS = 1500, COOL_MS = 1500;
+      const started = new WeakMap();
+      const buttonFor = (elt) => elt.matches("form") ? elt.querySelector("button.btn") : elt.closest(".btn");
+      const restore = (b, ok) => {
+        b.classList.remove("is-busy");
+        b.disabled = false;
+        if (ok && b.dataset.done) {
+          b.innerHTML = `✓ ${b.dataset.done}`;
+          setTimeout(() => { b.innerHTML = b.dataset.label; }, 2000);
+        } else {
+          b.innerHTML = b.dataset.label;
+        }
+      };
+      document.addEventListener("htmx:beforeRequest", (e) => {
+        const b = buttonFor(e.detail.elt);
+        if (!b) return;
+        if (b.classList.contains("is-busy")) { e.preventDefault(); return; }
+        b.dataset.label ??= b.innerHTML;
+        b.classList.add("is-busy");
+        b.disabled = true;
+        b.innerHTML = `<span class="spinner" aria-hidden="true"></span>${b.dataset.busy || "Working…"}`;
+        started.set(b, Date.now());
+      });
+      document.addEventListener("htmx:afterRequest", (e) => {
+        const b = buttonFor(e.detail.elt);
+        if (!b || !started.has(b)) return;
+        const wait = Math.max(0, MIN_MS - (Date.now() - started.get(b)));
+        setTimeout(() => b.isConnected && restore(b, e.detail.successful), wait);
+      });
+      // a swapped-in checklist: its new buttons wait a moment (no accidental double press) and its message flashes
+      document.addEventListener("htmx:afterSwap", (e) => {
+        const src = e.detail.requestConfig && e.detail.requestConfig.elt;
+        if (e.detail.target.id !== "checklist" || !src || !buttonFor(src)) return;  // background refreshes stay quiet
+        const box = document.getElementById("checklist");
+        if (!box) return;
+        const msg = box.querySelector("[role=alert], [role=status]");
+        if (msg) msg.classList.add(msg.getAttribute("role") === "alert" ? "flash-error" : "flash");
+        const buttons = [...box.querySelectorAll("button.btn")];
+        buttons.forEach((b) => (b.disabled = true));
+        setTimeout(() => buttons.forEach((b) => (b.disabled = false)), COOL_MS);
+      });
+      // plain (non-htmx) forms: one submit only, and say so
+      document.addEventListener("submit", (e) => {
+        const f = e.target;
+        if (f.hasAttribute("hx-post") || f.method !== "post" || e.defaultPrevented) return;
+        const b = f.querySelector("button.btn");
+        if (b) setTimeout(() => { b.disabled = true; b.innerHTML = `<span class="spinner" aria-hidden="true"></span>Saving…`; });
+      });
+    })();
+  </script>
   {% block scripts %}{% endblock %}
 </body>
 </html>
