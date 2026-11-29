@@ -1,2 +1,65 @@
-{% extends "app/base.html" %}
-{% block content %}<p class="text-sm text-muted">{% if e %}{{ e }}{% else %}No issue yet.{% endif %}</p>{% endblock %}
+{% extends "app/base.html" %}{% load static %}
+{% block content %}
+{% if not e %}
+  <div class="max-w-xl rounded-lg border border-line bg-paper px-8 py-10">
+    <h2 class="font-serif text-xl font-medium">No {{ month|date:"F" }} issue for {{ client.name }} yet</h2>
+    <p class="mt-2 text-sm text-muted">It would go out {{ first_send|date:"l, F j \a\t g:i a" }}. You can move the date once it's started.</p>
+    <form method="post" action="{% url 'app:start' month_s client.pk %}" class="mt-6">{% csrf_token %}<button class="btn btn-primary">Start this issue</button></form>
+  </div>
+{% else %}
+<div class="grid gap-6 xl:grid-cols-[minmax(0,46rem)_22rem]">
+  <section aria-label="Letter">
+    <div class="rounded-lg border border-line bg-paper shadow-[0_1px_0_var(--color-line)]">
+      <div class="border-b border-line px-8 pt-5 pb-4">
+        <div class="flex items-baseline gap-3 text-sm text-muted">
+          <span>To {{ client.name }}, {{ client.recipient_set.count }} recipient{{ client.recipient_set.count|pluralize }}</span>
+          <span class="ml-auto" id="save-state" aria-live="polite">{% if locked %}Locked while {{ e.get_status_display|lower }}{% endif %}</span>
+        </div>
+        <label class="mt-3 block">
+          <span class="sr-only">Subject</span>
+          <input id="subject" value="{{ e.subject }}" placeholder="Subject" {% if locked %}disabled{% endif %}
+                 class="w-full border-0 bg-transparent p-0 font-serif text-2xl font-medium tracking-tight outline-none placeholder:text-muted/60">
+        </label>
+        <label class="mt-1 block">
+          <span class="sr-only">Preview text</span>
+          <input id="preview" value="{{ e.preview_text }}" placeholder="Preview line people see in their inbox" maxlength="140" {% if locked %}disabled{% endif %}
+                 class="w-full border-0 bg-transparent p-0 text-sm text-muted outline-none placeholder:text-muted/60">
+        </label>
+      </div>
+
+      <div id="toolbar" class="sticky top-14 z-10 flex flex-wrap items-center gap-0.5 border-b border-line bg-paper/95 px-6 py-1.5 backdrop-blur" role="toolbar" aria-label="Formatting">
+        {% for cmd, label, title in toolbar %}
+          {% if cmd == "|" %}<span class="mx-1 h-5 w-px bg-line" aria-hidden="true"></span>
+          {% else %}<button type="button" data-cmd="{{ cmd }}" title="{{ title }}" aria-label="{{ title }}" class="rounded px-2 py-1 text-sm text-muted hover:bg-desk hover:text-ink aria-pressed:bg-desk aria-pressed:text-ink" {% if locked %}disabled{% endif %}>{{ label|safe }}</button>{% endif %}
+        {% endfor %}
+        <div class="ml-auto flex rounded-md border border-line p-0.5 text-sm">
+          <button type="button" id="mode-write" class="rounded px-2.5 py-0.5 bg-desk text-ink">Write</button>
+          <button type="button" id="mode-preview" class="rounded px-2.5 py-0.5 text-muted">Preview</button>
+        </div>
+      </div>
+
+      <div id="write" class="px-8 py-4">
+        <textarea id="body-src" hidden>{{ e.body }}</textarea>
+        <div id="editor" class="letter min-h-[28rem] outline-none" data-save="{% url 'app:save' e.pk %}" data-locked="{{ locked|yesno:'1,' }}"></div>
+      </div>
+      <iframe id="preview-frame" title="Email preview" class="hidden h-[80vh] w-full rounded-b-lg border-0" data-src="{% url 'app:preview' e.pk %}"></iframe>
+      <div class="flex items-center gap-3 border-t border-line px-8 py-2 text-xs text-muted">
+        <span id="words"></span>
+        <span class="ml-auto">350 to 500 words reads best, not counting the list of links</span>
+      </div>
+    </div>
+  </section>
+
+  <aside class="flex flex-col gap-3" aria-label="Issue">
+    <div class="flex gap-5 border-b border-line" role="tablist">
+      <button type="button" role="tab" id="tab-check" aria-selected="true" class="tab tab-on">Checklist</button>
+      <button type="button" role="tab" id="tab-articles" aria-selected="false" class="tab"
+              hx-get="{% url 'app:articles' e.pk %}" hx-target="#articles" hx-trigger="click once">Articles</button>
+    </div>
+    <div id="pane-check">{% include "app/checklist.html" %}</div>
+    <div id="pane-articles" class="hidden"><div id="articles"><p class="text-sm text-muted">Loading from Notion…</p></div></div>
+  </aside>
+</div>
+{% endif %}
+{% endblock %}
+{% block scripts %}{% if e %}<script type="module" src="{% static 'app/editor.js' %}"></script>{% endif %}{% endblock %}

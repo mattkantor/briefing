@@ -1,0 +1,9 @@
+<div class="flex flex-col gap-2">
+  {% if error %}<p class="text-sm text-seal">{{ error }}</p>{% endif %}
+  <p class="text-xs text-muted">Ticked articles go into the next draft. Ticks save to Notion straight away.</p>
+  <ul class="flex flex-col rounded-lg border border-line bg-paper">
+    {% for a in rows %}{% include "app/article_row.html" %}{% empty %}
+      <li class="px-4 py-4 text-sm text-muted">No articles from the last five weeks. The weekly collect adds them on Mondays.</li>
+    {% endfor %}
+  </ul>
+</div>

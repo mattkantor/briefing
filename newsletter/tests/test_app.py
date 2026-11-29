@@ -53,7 +53,7 @@ def test_sidebar_shows_next_step(web, c):
     send = next_send_at(c, timezone.now())
     Edition.objects.create(client=c, send_at=send, status="planning")
     body = web.get(f"/clients/{c.pk}/settings/?month={month_of(send)}").content.decode()
-    assert "Articles picked" in body  # nothing Reviewed yet: that's the next step
+    assert "Pick articles" in body  # nothing Reviewed yet: that is the next step
 
 
 def test_add_and_edit_recipient(web, c):
@@ -90,3 +90,151 @@ def test_past_counts(web, c):
     assert "Nov letter" in body
     page = web.get(f"/editions/{e.pk}/").content.decode()
     assert "a@x.co" in page and "b@x.co" in page and "<p>x</p>" in page
+
+
+# --- the issue page ---
+
+import json  # noqa: E402
+from unittest.mock import patch  # noqa: E402
+
+import httpx  # noqa: E402
+
+from newsletter import emailhtml, postmark  # noqa: E402
+from newsletter.models import Article  # noqa: E402
+
+
+@pytest.fixture
+def e(c):
+    Recipient.objects.create(client=c, email="a@x.co")
+    return Edition.objects.create(client=c, send_at=next_send_at(c, timezone.now()), status="awaiting_approval",
+                                  body="<p>Dear all</p>", subject="Subj", preview_text="Pv", theme="Margins")
+
+
+def page_url(ed):
+    return f"/{month_of(ed.send_at)}/{ed.client.pk}/"
+
+
+def test_issue_page_has_editor_and_checklist(web, e):
+    body = web.get(page_url(e)).content.decode()
+    assert 'id="editor"' in body and "&lt;p&gt;Dear all&lt;/p&gt;" in body  # the body, escaped into the data island
+    assert 'value="Subj"' in body and "Test sent" in body and "Approve" in body
+
+
+def test_start_this_issue(web, c):
+    send = next_send_at(c, timezone.now())
+    url = f"/{month_of(send)}/{c.pk}/"
+    assert "Start this issue" in web.get(url).content.decode()
+    r = web.post(url + "start/")
+    assert r.status_code == 302
+    ed = Edition.objects.get(client=c)
+    assert ed.status == "planning" and ed.send_at == send
+
+
+def test_save(web, e):
+    r = web.post(f"/issues/{e.pk}/save/", {"body": "<p>New</p><script>x</script>", "subject": "S2", "preview": "P2"})
+    e.refresh_from_db()
+    assert r.status_code == 200 and json.loads(r.content)["saved"] and (e.body, e.subject) == ("<p>New</p>", "S2")
+
+
+def test_save_returns_409_while_sending(web, e):
+    Edition.objects.filter(pk=e.pk).update(status="sending")
+    r = web.post(f"/issues/{e.pk}/save/", {"body": "<p>New</p>", "subject": "S", "preview": "P"})
+    assert r.status_code == 409 and "locked" in json.loads(r.content)["error"]
+    assert Edition.objects.get(pk=e.pk).body == "<p>Dear all</p>"
+
+
+def test_approve_then_save_clears(web, e):
+    r = web.post(f"/issues/{e.pk}/action/approve/")
+    assert r.status_code == 200 and Edition.objects.get(pk=e.pk).approved_at
+    assert "Unapprove" in r.content.decode()
+    web.post(f"/issues/{e.pk}/save/", {"body": "<p>Changed</p>", "subject": "Subj", "preview": "Pv"})
+    assert Edition.objects.get(pk=e.pk).approved_at is None
+
+
+def test_action_unavailable_and_unknown(web, e):
+    Edition.objects.filter(pk=e.pk).update(status="sent")
+    r = web.post(f"/issues/{e.pk}/action/approve/")
+    assert r.status_code == 200 and "available" in r.content.decode()
+    assert web.post(f"/issues/{e.pk}/action/nope/").status_code == 404
+    assert web.get(f"/issues/{e.pk}/action/approve/").status_code == 405
+
+
+def test_draft_now_enqueues_and_refreshes(web, e):
+    Edition.objects.filter(pk=e.pk).update(status="planning", body="")
+    Article.objects.create(client=e.client, notion_page_id="a1", notion_status="Reviewed")
+    with patch("newsletter.app.views.tasks.draft_edition_task") as t, patch("newsletter.app.views.sync.sync_articles"):
+        r = web.post(f"/issues/{e.pk}/action/draft_now/")
+    t.assert_called_once_with(e.pk)
+    assert r.headers.get("HX-Refresh") == "true"
+
+
+def test_fields_and_send_at(web, e):
+    r = web.post(f"/issues/{e.pk}/fields/", {"theme": "New theme", "intro": "Hi", "signoff": "Matt",
+                                             "send_at": "2026-12-15T09:30"})
+    e.refresh_from_db()
+    assert r.status_code == 200 and (e.theme, e.intro, e.signoff) == ("New theme", "Hi", "Matt")
+    assert timezone.localtime(e.send_at).strftime("%Y-%m-%d %H:%M") == "2026-12-15 09:30"
+    Edition.objects.filter(pk=e.pk).update(status="sending")
+    r = web.post(f"/issues/{e.pk}/fields/", {"theme": "x", "intro": "", "signoff": "", "send_at": "2027-01-15T09:30"})
+    assert timezone.localtime(Edition.objects.get(pk=e.pk).send_at).month == 12  # refused once sending
+    assert "once sending has started" in r.content.decode()
+
+
+def test_articles_tab_and_tick(web, e):
+    new = Article.objects.create(client=e.client, notion_page_id="n1", title="Fresh story", notion_status="New",
+                                 published=timezone.localdate())
+    Article.objects.create(client=e.client, notion_page_id="s1", title="Old story", notion_status="Shared",
+                           link="https://old", published=timezone.localdate())
+    with patch("newsletter.app.views.sync.sync_articles") as sa:
+        body = web.get(f"/issues/{e.pk}/articles/").content.decode()
+    sa.assert_called_once()
+    assert "Fresh story" in body
+    with patch("newsletter.app.views.notion.update_page") as up:
+        r = web.post(f"/articles/{new.pk}/tick/")
+    assert r.status_code == 200 and up.call_args.args == ("n1", {"Status": {"select": {"name": "Reviewed"}}})
+    assert Article.objects.get(pk=new.pk).notion_status == "Reviewed"
+    with patch("newsletter.app.views.notion.update_page") as up:
+        web.post(f"/articles/{new.pk}/tick/")
+    assert Article.objects.get(pk=new.pk).notion_status == "New"
+
+
+def test_tick_notion_error(web, e):
+    a = Article.objects.create(client=e.client, notion_page_id="n1", title="T", notion_status="New")
+    with patch("newsletter.app.views.notion.update_page", side_effect=httpx.ConnectError("down")):
+        r = web.post(f"/articles/{a.pk}/tick/")
+    assert r.status_code == 200 and "Notion" in r.content.decode()
+    assert Article.objects.get(pk=a.pk).notion_status == "New"
+
+
+def test_shared_cannot_be_ticked(web, e):
+    a = Article.objects.create(client=e.client, notion_page_id="s1", title="T", notion_status="Shared")
+    with patch("newsletter.app.views.notion.update_page") as up:
+        web.post(f"/articles/{a.pk}/tick/")
+    up.assert_not_called()
+    assert Article.objects.get(pk=a.pk).notion_status == "Shared"
+
+
+def test_preview_renders_or_falls_back(web, e):
+    with patch("newsletter.app.views.postmark.render_preview", return_value="<html>RENDERED</html>") as rp:
+        assert "RENDERED" in web.get(f"/issues/{e.pk}/preview/").content.decode()
+    assert rp.call_args.args[0]["briefing_html"] == emailhtml.to_email("<p>Dear all</p>")
+    with patch("newsletter.app.views.postmark.render_preview", side_effect=postmark.PostmarkRejected("no")):
+        body = web.get(f"/issues/{e.pk}/preview/").content.decode()
+    assert "Dear all" in body and "couldn't" in body
+
+
+def test_preview_can_be_framed_by_the_app(web, e):
+    with patch("newsletter.app.views.postmark.render_preview", return_value="<html>R</html>"):
+        r = web.get(f"/issues/{e.pk}/preview/")
+    assert r.headers["X-Frame-Options"] == "SAMEORIGIN"
+
+
+def test_articles_in_letter_first(web, e):
+    Edition.objects.filter(pk=e.pk).update(body='<p><a href="https://in">x</a></p>')
+    today = timezone.localdate()
+    Article.objects.create(client=e.client, notion_page_id="n", title="NEWONE", notion_status="New", published=today)
+    Article.objects.create(client=e.client, notion_page_id="i", title="INLETTER", link="https://in", notion_status="Reviewed",
+                           published=today - timedelta(days=9))
+    with patch("newsletter.app.views.sync.sync_articles"):
+        body = web.get(f"/issues/{e.pk}/articles/").content.decode()
+    assert body.index("INLETTER") < body.index("NEWONE") and "in the letter" in body

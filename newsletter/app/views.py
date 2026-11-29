@@ -1,17 +1,21 @@
 """The newsletter app: one client at a time, within a month. Staff only; the admin stays for users and setup."""
-from datetime import date, timedelta
+import logging
+from datetime import date, datetime, time, timedelta
 
 from django import forms
 from django.contrib.admin.views.decorators import staff_member_required
 from django.db.models import Count, Q
-from django.http import Http404
+from django.http import Http404, HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
+from django.views.decorators.clickjacking import xframe_options_sameorigin
 from django.views.decorators.http import require_POST
 
-from .. import workflow
-from ..models import Client, Delivery, Edition, Recipient, Run, next_send_at
+from .. import emailhtml, harness, notion, postmark, sending, sync, tasks, workflow
+from ..models import Article, Client, Delivery, Edition, Recipient, Run, next_send_at
+
+logger = logging.getLogger(__name__)
 
 SENT = ("sent", "partial")
 
@@ -35,13 +39,23 @@ def current_month(now=None):
     return timezone.localtime(min(sends)).date().replace(day=1) if sends else timezone.localdate(now).replace(day=1)
 
 
+TODO = {"articles": "Pick articles", "recipients": "Add recipients", "draft": "Draft the letter", "test": "Send a test",
+        "test_ok": "Check the test", "approved": "Approve", "sent": "Waiting to send"}
+FAILED = {"draft": "Draft failed", "sent": "Not sent"}
+
+
 def next_label(e):
+    """What to do next for this client, in the sidebar."""
     if not e:
         return "Start this issue"
     if e.status in SENT:
         return "Sent"
+    if e.status == "drafting":
+        return "Drafting…"
     nxt = next((s for s in workflow.steps(e) if s.get("next")), None)
-    return nxt["label"] if nxt else "Done"
+    if not nxt:
+        return "Done"
+    return (FAILED if nxt["state"] == "failed" else TODO).get(nxt["key"], nxt["label"])
 
 
 def frame(request, month=None, client=None, **ctx):
@@ -196,11 +210,202 @@ def activity(request):
     return render(request, "app/activity.html", frame(request, runs=runs, problems=problems))
 
 
-# --- the issue page (Task 7 fills it in) ---
+# --- the issue page ---
+
+ACTION_TEXT = {
+    "draft_now": "Drafting in the background. The letter appears here when it's done.",
+    "redraft": "Letter cleared, same articles. Redrafting in the background.",
+    "repick": "Letter cleared and this issue's articles set back to New. Tick new ones, then Draft now.",
+    "send_test": "Test sent to your inbox. Check it, then Mark test good.",
+    "mark_good": "Test marked good.",
+    "approve": "Approved. It goes out at the send time.",
+    "unapprove": "Unapproved. Nothing will send until you approve again.",
+}
+REFRESH = {"draft_now", "redraft", "repick"}
+TOOLBAR = [
+    ("bold", "<b>B</b>", "Bold"), ("italic", "<i>I</i>", "Italic"), ("link", "Link", "Link"), ("|", "", ""),
+    ("h2", "H2", "Heading"), ("h3", "H3", "Subheading"), ("bullet", "• List", "Bulleted list"),
+    ("ordered", "1. List", "Numbered list"), ("quote", "Quote", "Quote"), ("callout", "Callout", "Callout box"),
+    ("image", "Image", "Image from a link"), ("|", "", ""), ("undo", "Undo", "Undo"), ("redo", "Redo", "Redo"),
+]  # the letter changes: reload the editor
+
+
+def _month_start(month):
+    return timezone.make_aware(datetime.combine(month, time(0))) - timedelta(minutes=1)
+
 
 @staff_member_required
 def issue(request, month, pk):
     m = parse_month(month)
     c = get_object_or_404(Client, pk=pk)
     e = workflow.issue(c, m)
-    return render(request, "app/issue.html", frame(request, month=m, client=c, e=e, tab="issue"))
+    ctx = frame(request, month=m, client=c, e=e, tab="issue", toolbar=TOOLBAR)
+    if e:
+        ctx.update(_rail(e), locked=e.status in workflow.LOCKED,
+                   send_at_local=timezone.localtime(e.send_at).strftime("%Y-%m-%dT%H:%M"),
+                   send_at_editable=e.status not in ("sending", "sent", "partial"))
+    else:
+        ctx["first_send"] = next_send_at(c, _month_start(m))
+    return render(request, "app/issue.html", ctx)
+
+
+@staff_member_required
+@require_POST
+def start(request, month, pk):
+    m = parse_month(month)
+    c = get_object_or_404(Client, pk=pk)
+    send = next_send_at(c, _month_start(m))  # the first send weekday of that month
+    if timezone.localtime(send).date().replace(day=1) != m:
+        raise Http404("no send that month")
+    harness.edition_for(c, send)
+    return redirect("app:issue", month, c.pk)
+
+
+def _rail(e, **extra):
+    e = Edition.objects.select_related("client").get(pk=e.pk)
+    return {"e": e, "steps": workflow.steps(e), "a": workflow.actions(e), "has_body": bool(e.body.strip()), **extra}
+
+
+def _checklist(request, e, **extra):
+    return render(request, "app/checklist.html", _rail(e, **extra))
+
+
+@staff_member_required
+@require_POST
+def save(request, pk):
+    e = get_object_or_404(Edition, pk=pk)
+    try:
+        workflow.save_letter(e, request.POST.get("body", ""), request.POST.get("subject", ""), request.POST.get("preview", ""))
+    except ValueError as ex:
+        return JsonResponse({"error": str(ex)}, status=409)
+    return JsonResponse({"saved": timezone.localtime().strftime("%H:%M:%S")})
+
+
+@staff_member_required
+def checklist(request, pk):
+    e = get_object_or_404(Edition, pk=pk)
+    resp = _checklist(request, e)
+    if request.GET.get("was") == "drafting" and e.status != "drafting":
+        resp["HX-Refresh"] = "true"  # the draft finished: load the new letter
+    return resp
+
+
+def _draft_now(e):
+    sync.sync_articles(e.client)  # ticked in Notion a minute ago counts
+    if not e.client.article_set.filter(notion_status="Reviewed", missing_in_notion=False).exists():
+        raise ValueError("no Reviewed articles yet: tick the ones you want in Articles, then Draft now")
+    tasks.draft_edition_task(e.pk)
+
+
+def _redraft(e):
+    workflow.reset(e, "Reviewed")
+    tasks.draft_edition_task(e.pk)
+
+
+ACTIONS = {
+    "draft_now": _draft_now,
+    "redraft": _redraft,
+    "repick": lambda e: workflow.reset(e, "New"),
+    "send_test": sending.send_test,
+    "mark_good": workflow.mark_good,
+    "approve": workflow.approve,
+    "unapprove": workflow.unapprove,
+}
+
+
+@staff_member_required
+@require_POST
+def action(request, pk, name):
+    if name not in ACTIONS:
+        raise Http404
+    e = get_object_or_404(Edition.objects.select_related("client"), pk=pk)
+    if not workflow.actions(e).get(name):
+        return _checklist(request, e, error=f"That isn't available right now (the issue is {e.get_status_display().lower()}).")
+    try:
+        ACTIONS[name](e)
+    except ValueError as ex:
+        return _checklist(request, e, error=str(ex))
+    except Exception as ex:  # Notion or Postmark down
+        logger.exception("%s failed for edition %s", name, e.pk)
+        return _checklist(request, e, error=f"That didn't work ({type(ex).__name__}: {ex}). Try again.")
+    resp = _checklist(request, e, note=ACTION_TEXT[name])
+    if name in REFRESH:
+        resp["HX-Refresh"] = "true"
+    return resp
+
+
+@staff_member_required
+@require_POST
+def fields(request, pk):
+    e = get_object_or_404(Edition, pk=pk)
+    upd = {k: request.POST.get(k, "").strip() for k in ("theme", "intro", "signoff")}
+    error = ""
+    raw = request.POST.get("send_at", "")
+    if raw:
+        try:
+            when = timezone.make_aware(datetime.strptime(raw, "%Y-%m-%dT%H:%M"))
+        except ValueError:
+            when, error = None, "That send time isn't a date and time."
+        if when and when != e.send_at:
+            if e.status in ("sending", "sent", "partial"):
+                error = "The send time can't change once sending has started."
+            else:
+                upd["send_at"] = when
+    Edition.objects.filter(pk=e.pk).update(**upd)
+    return _checklist(request, e, error=error, note="" if error else "Saved.")
+
+
+ARTICLE_DAYS = 35  # same window as the theme ideas
+
+
+@staff_member_required
+def articles(request, pk):
+    e = get_object_or_404(Edition.objects.select_related("client"), pk=pk)
+    try:
+        sync.sync_articles(e.client)
+        error = ""
+    except Exception as ex:
+        logger.exception("article sync failed for client %s", e.client_id)
+        error = f"Couldn't refresh from Notion ({type(ex).__name__}); showing the last copy."
+    linked = set(emailhtml.links(e.body))
+    since = timezone.localdate() - timedelta(days=ARTICLE_DAYS)
+    rows = (e.client.article_set.filter(missing_in_notion=False)
+            .filter(Q(link__in=linked) | Q(notion_status="Reviewed") | Q(notion_status="New", published__gte=since)
+                    | Q(notion_status="Shared", published__gte=since))
+            .order_by("-published", "-id"))
+    rank = {"Reviewed": 1, "New": 2, "Shared": 3}  # in the letter, then picked, then the rest
+    rows = sorted(rows, key=lambda a: 0 if a.link in linked else rank.get(a.notion_status, 2))
+    return render(request, "app/articles.html", {"e": e, "rows": rows, "linked": linked, "error": error})
+
+
+@staff_member_required
+@require_POST
+def tick(request, pk):
+    a = get_object_or_404(Article, pk=pk)
+    error = ""
+    if a.notion_status == "Shared":
+        error = "Already used in a sent letter."
+    else:
+        to = "New" if a.notion_status == "Reviewed" else "Reviewed"
+        try:
+            notion.update_page(a.notion_page_id, {"Status": notion.select_prop(to)})
+            Article.objects.filter(pk=a.pk).update(notion_status=to)
+            a.notion_status = to
+        except Exception as ex:
+            logger.exception("tick failed for article %s", a.pk)
+            error = f"Notion didn't save it ({type(ex).__name__}). Try again."
+    return render(request, "app/article_row.html", {"a": a, "error": error, "linked": set()})
+
+
+@staff_member_required
+@xframe_options_sameorigin  # shown in the issue page's Preview frame
+def preview(request, pk):
+    e = get_object_or_404(Edition.objects.select_related("client"), pk=pk)
+    copy = sending.preview_copy(e)
+    r = e.client.recipient_set.filter(active=True).order_by("id").first()
+    model = sending.briefing_model(copy, (r.name.strip() or r.email) if r else "Reader")
+    try:
+        return HttpResponse(postmark.render_preview(model))
+    except Exception as ex:
+        logger.warning("preview fell back for edition %s: %s", e.pk, ex)
+        return render(request, "app/preview_fallback.html", {"html": copy.html, "why": str(ex)})

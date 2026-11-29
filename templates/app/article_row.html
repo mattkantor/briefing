@@ -1,0 +1,14 @@
+<li id="a{{ a.pk }}" class="flex items-start gap-3 border-b border-line px-4 py-3 last:border-0">
+  {% if a.notion_status == "Shared" %}
+    <span class="mt-0.5 text-xs text-moss" title="Used in a sent letter">used</span>
+  {% else %}
+    <input type="checkbox" class="mt-1" aria-label="Use {{ a.title }}" {% if a.notion_status == "Reviewed" %}checked{% endif %}
+           hx-post="{% url 'app:tick' a.pk %}" hx-target="#a{{ a.pk }}" hx-swap="outerHTML">
+  {% endif %}
+  <div class="min-w-0 text-sm">
+    <a href="{{ a.link }}" target="_blank" rel="noopener" class="font-medium hover:underline">{{ a.title|default:a.link }}</a>
+    <p class="text-xs text-muted">{{ a.source }}{% if a.published %}, {{ a.published|date:"M j" }}{% endif %}{% if a.link in linked %}, in the letter{% endif %}</p>
+    {% if a.summary %}<p class="mt-1 text-xs leading-relaxed text-muted">{{ a.summary|truncatechars:220 }}</p>{% endif %}
+    {% if error %}<p class="mt-1 text-xs text-seal" role="alert">{{ error }}</p>{% endif %}
+  </div>
+</li>
