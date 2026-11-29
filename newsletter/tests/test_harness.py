@@ -83,6 +83,7 @@ def test_never_skips_permissions(client_, env):
     argv = env["run"].call_args.args[0]
     assert "--dangerously-skip-permissions" not in argv
     assert argv[:2] == ["claude", "-p"] and "--strict-mcp-config" in argv
+    assert "--no-session-persistence" in argv  # else Codex imports the transcript (prompts hold reader notes)
 
 
 def test_prompt_portable(client_, env, settings):

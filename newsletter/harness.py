@@ -47,7 +47,7 @@ def run_claude(kind, prompt, client=None, keep_tmp=False):
     run.tmp = Path(settings.PROJECT_ROOT) / rel
     prompt = prompt.replace("{tmp}", rel)
     argv = [
-        "claude", "-p",
+        "claude", "-p", "--no-session-persistence",  # no transcript on disk for other apps (Codex) to import
         "--mcp-config", str(Path(settings.PROJECT_ROOT) / ".mcp.json"),
         "--strict-mcp-config",
         "--allowedTools", ",".join(t for t in settings.HARNESS_ALLOWED_TOOLS
