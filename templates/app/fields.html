@@ -2,7 +2,7 @@
 <form id="fields" class="flex flex-col gap-3 rounded-lg border border-line bg-paper px-4 py-4" hx-post="{% url 'app:fields' e.pk %}" hx-target="#checklist" hx-swap="outerHTML">
     <label class="flex flex-col gap-1"><span class="text-sm text-muted">Theme</span>
       <textarea name="theme" rows="2" class="input" placeholder="Empty: Claude picks one">{{ e.theme }}</textarea></label>
-    {% if e.theme_ideas %}<details class="text-sm"><summary class="cursor-pointer text-muted">Theme ideas from this week's articles</summary>
+    {% if e.theme_ideas %}<details class="text-sm" open><summary class="cursor-pointer text-muted">Theme ideas from this week's articles</summary>
       <p class="mt-2 whitespace-pre-line text-xs leading-relaxed">{{ e.theme_ideas }}</p></details>{% endif %}
     <label class="flex flex-col gap-1"><span class="text-sm text-muted">Intro</span>
       <textarea name="intro" rows="3" class="input" placeholder="Empty: Claude writes the welcome">{{ e.intro }}</textarea></label>

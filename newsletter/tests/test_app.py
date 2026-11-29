@@ -245,7 +245,7 @@ def test_fields_form_outside_the_swapped_checklist(web, e):
     checklist = body[body.index('id="checklist"'):]
     checklist = checklist[:checklist.index('id="fields"')] if 'id="fields"' in checklist else checklist
     assert 'name="intro"' not in checklist  # a checklist refresh must not wipe unsaved Intro text
-    assert 'id="fields"' in body and 'name="intro"' in body
+    assert 'id="fields"' in body and 'name="intro"' in body and "Theme &amp; intro" in body
 
 
 def test_save_refused_when_status_changed_since_load(web, e):

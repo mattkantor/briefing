@@ -7,7 +7,7 @@
     <form method="post" action="{% url 'app:start' month_s client.pk %}" class="mt-6">{% csrf_token %}<button class="btn btn-primary">Start this issue</button></form>
   </div>
 {% else %}
-<div class="grid gap-6 xl:grid-cols-[minmax(0,46rem)_22rem]">
+<div id="issue-grid" class="grid gap-6 xl:grid-cols-[minmax(0,46rem)_22rem]">
   <section aria-label="Letter">
     <div class="rounded-lg border border-line bg-paper shadow-[0_1px_0_var(--color-line)]">
       <div class="border-b border-line px-8 pt-5 pb-4">
@@ -32,7 +32,9 @@
           {% if cmd == "|" %}<span class="mx-1 h-5 w-px bg-line" aria-hidden="true"></span>
           {% else %}<button type="button" data-cmd="{{ cmd }}" title="{{ title }}" aria-label="{{ title }}" class="rounded px-2 py-1 text-sm text-muted hover:bg-desk hover:text-ink aria-pressed:bg-desk aria-pressed:text-ink" {% if locked %}disabled{% endif %}>{{ label|safe }}</button>{% endif %}
         {% endfor %}
-        <div class="ml-auto flex rounded-md border border-line p-0.5 text-sm">
+        <button type="button" id="focus-toggle" aria-pressed="false" title="Hide the client list and checklist (Esc to bring them back)"
+                class="ml-auto rounded px-2 py-1 text-sm text-muted hover:bg-desk hover:text-ink aria-pressed:bg-desk aria-pressed:text-ink">Focus</button>
+        <div class="flex rounded-md border border-line p-0.5 text-sm">
           <button type="button" id="mode-write" class="rounded px-2.5 py-0.5 bg-desk text-ink">Write</button>
           <button type="button" id="mode-preview" class="rounded px-2.5 py-0.5 text-muted">Preview</button>
         </div>
@@ -50,13 +52,15 @@
     </div>
   </section>
 
-  <aside class="flex flex-col gap-3" aria-label="Issue">
+  <aside id="rail" class="flex flex-col gap-3" aria-label="Issue">
     <div class="flex gap-5 border-b border-line" role="tablist">
       <button type="button" role="tab" id="tab-check" aria-selected="true" class="tab tab-on">Checklist</button>
+      <button type="button" role="tab" id="tab-fields" aria-selected="false" class="tab">Theme &amp; intro</button>
       <button type="button" role="tab" id="tab-articles" aria-selected="false" class="tab"
               hx-get="{% url 'app:articles' e.pk %}" hx-target="#articles" hx-trigger="click once">Articles</button>
     </div>
-    <div id="pane-check" class="flex flex-col gap-4">{% include "app/checklist.html" %}{% include "app/fields.html" %}</div>
+    <div id="pane-check">{% include "app/checklist.html" %}</div>
+    <div id="pane-fields" class="hidden">{% include "app/fields.html" %}</div>
     <div id="pane-articles" class="hidden"><div id="articles"><p class="text-sm text-muted">Loading from Notion…</p></div></div>
   </aside>
 </div>

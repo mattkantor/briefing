@@ -160,13 +160,27 @@ $("mode-preview").addEventListener("click", async () => {
 });
 
 // --- rail tabs ---
-function tab(articles) {
-  $("pane-check").classList.toggle("hidden", articles);
-  $("pane-articles").classList.toggle("hidden", !articles);
-  $("tab-check").classList.toggle("tab-on", !articles);
-  $("tab-articles").classList.toggle("tab-on", articles);
-  $("tab-check").setAttribute("aria-selected", String(!articles));
-  $("tab-articles").setAttribute("aria-selected", String(articles));
+const TABS = [["tab-check", "pane-check"], ["tab-fields", "pane-fields"], ["tab-articles", "pane-articles"]];
+function tab(which) {
+  for (const [t, p] of TABS) {
+    const on = t === which;
+    $(p).classList.toggle("hidden", !on);
+    $(t).classList.toggle("tab-on", on);
+    $(t).setAttribute("aria-selected", String(on));
+  }
 }
-$("tab-check").addEventListener("click", () => tab(false));
-$("tab-articles").addEventListener("click", () => tab(true));
+for (const [t] of TABS) $(t).addEventListener("click", () => tab(t));
+
+// --- focus mode: hide the client list and the checklist so the letter gets the room ---
+const focusBtn = $("focus-toggle");
+function setFocus(on) {
+  document.body.classList.toggle("focus", on);
+  focusBtn.setAttribute("aria-pressed", String(on));
+  focusBtn.textContent = on ? "Exit focus" : "Focus";
+  try { localStorage.setItem("editor-focus", on ? "1" : ""); } catch {}  // a per-browser convenience only
+}
+focusBtn.addEventListener("click", () => setFocus(!document.body.classList.contains("focus")));
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape" && document.body.classList.contains("focus")) setFocus(false);
+});
+try { if (localStorage.getItem("editor-focus")) setFocus(true); } catch {}

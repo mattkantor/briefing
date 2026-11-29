@@ -42,6 +42,11 @@
       .letter [data-callout] { @apply my-4 rounded-r border-l-4 border-ink/70 bg-desk px-4 py-1; }
     }
   </style>
+  <style>
+    /* Focus mode on the issue page: just the letter (plain CSS, so it beats the layered utilities) */
+    body.focus #nav, body.focus #rail { display: none; }
+    body.focus #issue-grid { grid-template-columns: minmax(0, 60rem); justify-content: center; }
+  </style>
   {% block head %}{% endblock %}
 </head>
 <body class="min-h-screen bg-desk font-sans text-ink antialiased" hx-headers='{"X-CSRFToken": "{{ csrf_token }}"}'>
@@ -61,7 +66,7 @@
   </header>
 
   <div class="flex">
-    <aside class="sticky top-14 hidden h-[calc(100vh-3.5rem)] w-60 shrink-0 flex-col border-r border-line px-3 py-4 md:flex">
+    <aside id="nav" class="sticky top-14 hidden h-[calc(100vh-3.5rem)] w-60 shrink-0 flex-col border-r border-line px-3 py-4 md:flex">
       <p class="px-2 pb-2 text-xs text-muted">{{ month|date:"F Y" }}</p>
       <ul class="flex flex-col gap-0.5">
         {% for s in sidebar %}
