@@ -1,5 +1,4 @@
 from datetime import timedelta
-from types import SimpleNamespace
 from unittest.mock import patch
 
 import httpx
@@ -8,23 +7,13 @@ from django.core.management import CommandError, call_command
 from django.test import RequestFactory
 from django.utils import timezone
 
-from newsletter import postmark, sending
+from newsletter import emailhtml, postmark, sending
 from newsletter.admin import EditionAdmin
-from newsletter.models import Client, Delivery, Edition, Recipient
+from newsletter.models import Article, Client, Delivery, Edition, Recipient
 
 pytestmark = pytest.mark.django_db
 
-
-def page(status="Approved", subject="Hello", preview="Worth a look"):
-    return {"id": "p1", "properties": {
-        "Status": {"select": {"name": status}},
-        "Subject": {"rich_text": [{"plain_text": subject}]},
-        "Preview text": {"rich_text": [{"plain_text": preview}]},
-    }}
-
-
-def blocks(word="Hi"):
-    return [{"type": "paragraph", "paragraph": {"rich_text": [{"type": "text", "plain_text": word, "annotations": {}}]}}]
+BODY = '<p>Hi <a href="https://a/1">story</a></p><div data-callout><p>Note</p></div>'
 
 
 @pytest.fixture
@@ -33,8 +22,10 @@ def ed():
     Recipient.objects.create(client=c, email="a@x.com")
     Recipient.objects.create(client=c, email="b@x.com")
     Recipient.objects.create(client=c, email="off@x.com", active=False)
-    return Edition.objects.create(client=c, notion_page_id="p1", status="awaiting_approval",
-                                  send_at=timezone.now() - timedelta(minutes=1))
+    Article.objects.create(client=c, notion_page_id="art1", link="https://a/1", notion_status="Reviewed")
+    Article.objects.create(client=c, notion_page_id="art2", link="https://a/2", notion_status="Reviewed")  # not in the letter
+    return Edition.objects.create(client=c, status="awaiting_approval", send_at=timezone.now() - timedelta(minutes=1),
+                                  body=BODY, subject="Hello", preview_text="Worth a look", approved_at=timezone.now())
 
 
 @pytest.fixture
@@ -43,19 +34,10 @@ def m(settings):
     settings.POSTMARK_SERVER_TOKEN = "tok"
     settings.FROM_EMAIL = "matt@x.com"
     settings.TEST_TO = "test@x.com"
-    with patch("newsletter.notion.get_page", return_value=page()) as gp, \
-            patch("newsletter.notion.get_blocks", return_value=blocks()) as gb, \
-            patch("newsletter.notion.update_page") as up, \
+    with patch("newsletter.notion.update_page") as up, \
+            patch("newsletter.notion.get_page") as gp, patch("newsletter.notion.get_blocks") as gb, \
             patch("newsletter.postmark.send_email", side_effect=lambda to, *a: f"id-{to}") as se:
-        yield SimpleNamespace(get_page=gp, get_blocks=gb, update_page=up, send=se)
-
-
-def last_props(m):
-    return m.update_page.call_args.args[1]
-
-
-def send_error(m):
-    return last_props(m)["Send error"]["rich_text"][0]["text"]["content"]
+        yield type("M", (), dict(update_page=up, send=se, get_page=gp, get_blocks=gb))
 
 
 def recipients(m):
@@ -63,35 +45,28 @@ def recipients(m):
 
 
 def test_not_before_send_at(ed, m):
-    ed.send_at = timezone.now() + timedelta(minutes=5)
-    ed.save()
+    Edition.objects.filter(pk=ed.pk).update(send_at=timezone.now() + timedelta(minutes=5))
     assert sending.send_due() == 0
     m.send.assert_not_called()
-    ed.refresh_from_db()
-    assert ed.status == "awaiting_approval"
 
 
 def test_approved_late_sends(ed, m):
-    ed.send_at = timezone.now() - timedelta(days=2)
-    ed.save()
+    Edition.objects.filter(pk=ed.pk).update(send_at=timezone.now() - timedelta(days=2))
     assert sending.send_due() == 1
     ed.refresh_from_db()
     assert ed.status == "sent" and ed.sent_at
     assert recipients(m) == ["a@x.com", "b@x.com"]
-    assert last_props(m)["Status"] == {"select": {"name": "Sent"}}
-    assert "Sent at" in last_props(m)
     assert Delivery.objects.filter(edition=ed, status="sent").count() == 2
     assert Delivery.objects.get(edition=ed, recipient__email="a@x.com").postmark_id == "id-a@x.com"
+    m.get_page.assert_not_called()
+    m.get_blocks.assert_not_called()  # no Notion reads for editions
 
 
-@pytest.mark.parametrize("status", ["Drafting", "Draft", "Sent", "Failed"])
-def test_only_approved(ed, m, status):
-    m.get_page.return_value = page(status=status)
+def test_send_requires_approved_at(ed, m):
+    Edition.objects.filter(pk=ed.pk).update(approved_at=None)
     assert sending.send_due() == 0
     m.send.assert_not_called()
-    m.update_page.assert_not_called()
-    ed.refresh_from_db()
-    assert ed.status == "awaiting_approval"
+    assert Edition.objects.get(pk=ed.pk).status == "awaiting_approval"
 
 
 def test_twice_sends_once(ed, m):
@@ -104,7 +79,6 @@ def test_send_disabled_changes_nothing(ed, m, settings):
     settings.SEND_ENABLED = False
     assert sending.send_due() == 0
     m.send.assert_not_called()
-    m.update_page.assert_not_called()
     ed.refresh_from_db()
     assert ed.status == "awaiting_approval" and not Delivery.objects.exists()
 
@@ -112,26 +86,18 @@ def test_send_disabled_changes_nothing(ed, m, settings):
 def test_missing_config_refuses(ed, m, settings):
     settings.POSTMARK_SERVER_TOKEN = ""
     assert sending.send_due() == 0
-    m.get_page.assert_not_called()
     m.send.assert_not_called()
 
 
-def test_unsupported_block_reverts(ed, m):
-    m.get_blocks.return_value = [{"type": "image", "image": {}}]
+@pytest.mark.parametrize("change,err", [
+    (dict(subject="  "), "Subject is empty"),
+    (dict(body="<script>x</script>"), "The letter is empty"),
+])
+def test_send_error_unapproves(ed, m, change, err):
+    Edition.objects.filter(pk=ed.pk).update(**change)
     assert sending.send_due() == 0
     ed.refresh_from_db()
-    assert ed.status == "awaiting_approval"
-    assert last_props(m)["Status"] == {"select": {"name": "Failed"}}
-    assert "image" in send_error(m)
-    m.send.assert_not_called()
-
-
-def test_empty_subject_fails(ed, m):
-    m.get_page.return_value = page(subject="  ")
-    sending.send_due()
-    ed.refresh_from_db()
-    assert ed.status == "awaiting_approval"
-    assert send_error(m) == "Subject is empty"
+    assert (ed.status, ed.approved_at, ed.send_error) == ("awaiting_approval", None, err)
     m.send.assert_not_called()
 
 
@@ -139,39 +105,42 @@ def test_no_active_recipients_fails(ed, m):
     Recipient.objects.update(active=False)
     sending.send_due()
     ed.refresh_from_db()
-    assert ed.status == "awaiting_approval"
-    assert send_error(m) == "No active recipients"
+    assert ed.status == "awaiting_approval" and ed.send_error == "No active recipients" and ed.approved_at is None
     m.send.assert_not_called()
-
-
-def test_notion_error_after_claim_reverts(ed, m):
-    m.get_blocks.side_effect = httpx.ConnectError("down")
-    m.update_page.side_effect = httpx.ConnectError("down")  # Notion fully down: still reverts
-    assert sending.send_due() == 0
-    ed.refresh_from_db()
-    assert ed.status == "awaiting_approval"
-    m.send.assert_not_called()
-
-
-def test_get_page_error_skips(ed, m):
-    m.get_page.side_effect = httpx.ConnectError("down")
-    assert sending.send_due() == 0
-    ed.refresh_from_db()
-    assert ed.status == "awaiting_approval"
-    m.update_page.assert_not_called()
 
 
 def test_reapprove_after_failure_picked_up(ed, m):
-    m.get_blocks.return_value = [{"type": "image", "image": {}}]
+    Recipient.objects.update(active=False)
     sending.send_due()
-    m.get_page.return_value = page(status="Failed")
-    m.get_blocks.return_value = blocks()
-    assert sending.send_due() == 0  # still Failed in Notion: nothing
-    m.get_page.return_value = page(status="Approved")
+    Recipient.objects.update(active=True)
+    assert sending.send_due() == 0  # not approved any more
+    Edition.objects.filter(pk=ed.pk).update(approved_at=timezone.now(), send_error="")
     assert sending.send_due() == 1
+
+
+def test_snapshot_is_email_html(ed, m):
+    sending.send_due()
     ed.refresh_from_db()
-    assert ed.status == "sent"
-    assert recipients(m) == ["a@x.com", "b@x.com"]
+    assert ed.html == emailhtml.to_email(BODY) and ed.text == emailhtml.to_text(BODY)
+    model = m.send.call_args.args[1]
+    assert model["briefing_html"] == ed.html and '<table role="presentation"' in model["briefing_html"]
+    assert model["subject"] == "Hello" and model["preview_text"] == "Worth a look"
+
+
+def test_send_marks_shared_from_snapshot(ed, m):
+    sending.send_due()
+    ed.refresh_from_db()
+    assert [a.link for a in ed.articles.all()] == ["https://a/1"]
+    st = dict(Article.objects.values_list("notion_page_id", "notion_status"))
+    assert st == {"art1": "Shared", "art2": "Reviewed"}
+    assert [c.args for c in m.update_page.call_args_list] == [("art1", {"Status": {"select": {"name": "Shared"}}})]
+
+
+def test_shared_marking_failure_does_not_block(ed, m):
+    m.update_page.side_effect = httpx.ConnectError("down")
+    assert sending.send_due() == 1
+    assert Edition.objects.get(pk=ed.pk).status == "sent"
+    assert Article.objects.get(notion_page_id="art1").notion_status == "Reviewed"  # unchanged: Notion still says so
 
 
 def test_partial(ed, m):
@@ -186,8 +155,6 @@ def test_partial(ed, m):
     a = Delivery.objects.get(recipient__email="a@x.com")
     assert a.status == "failed" and "bad address" in a.error
     assert Delivery.objects.get(recipient__email="b@x.com").status == "sent"
-    assert last_props(m)["Status"] == {"select": {"name": "Sent"}}
-    assert send_error(m) == "1 deliveries failed"
 
 
 def test_timeout_stays_pending(ed, m):
@@ -229,7 +196,6 @@ def test_retry_only_failed(ed, m):
     assert Delivery.objects.get(recipient=r3).status == "pending"
     ed.refresh_from_db()
     assert ed.status == "partial"
-    assert send_error(m) == "1 deliveries failed"
 
 
 def test_retry_clears_partial(ed, m):
@@ -239,23 +205,19 @@ def test_retry_clears_partial(ed, m):
     assert sending.retry_failed(ed) == 1
     ed.refresh_from_db()
     assert ed.status == "sent"
-    assert last_props(m)["Send error"] == {"rich_text": []}
 
 
 def test_retry_ignores_unsent_edition(ed, m):
     assert sending.retry_failed(ed) == 0
     ed.refresh_from_db()
     assert ed.status == "awaiting_approval"
-    m.update_page.assert_not_called()
 
 
 def test_snapshot_used_on_retry(ed, m):
     m.send.side_effect = lambda to, *a: (_ for _ in ()).throw(postmark.PostmarkRejected("x")) if to == "a@x.com" else "id"
     sending.send_due()
     ed.refresh_from_db()
-    assert ed.subject == "Hello" and "Hi" in ed.html and "Hi" in ed.text
-    m.get_page.return_value = page(subject="Changed")
-    m.get_blocks.return_value = blocks("Changed")
+    Edition.objects.filter(pk=ed.pk).update(body="<p>Changed</p>")  # subject/preview can't change: save_letter locks sent editions
     m.send.reset_mock()
     m.send.side_effect = lambda to, *a: "id"
     sending.retry_failed(ed)
@@ -263,18 +225,18 @@ def test_snapshot_used_on_retry(ed, m):
     assert to == "a@x.com"
     assert (model["subject"], model["preview_text"], model["briefing_html"], model["briefing_text"]) == \
         ("Hello", "Worth a look", ed.html, ed.text)
-    m.get_blocks.assert_called_once()
 
 
 def test_send_test_only_test_to(ed, m):
+    Edition.objects.filter(pk=ed.pk).update(approved_at=None)
     call_command("send_test", str(ed.pk))
     to, model = m.send.call_args.args
     assert m.send.call_count == 1 and to == "test@x.com" and model["subject"] == "[TEST] Hello"
-    assert "Hi" in model["briefing_html"] and model["preview_text"] == "Worth a look"
-    assert not Delivery.objects.exists() and Edition.objects.count() == 1
+    assert model["briefing_html"] == emailhtml.to_email(BODY) and model["preview_text"] == "Worth a look"
+    assert not Delivery.objects.exists()
     ed.refresh_from_db()
     assert ed.status == "awaiting_approval" and ed.html == ""
-    assert ed.test_sent_at and ed.test_ok_at is None and len(ed.test_hash) == 64  # the test is recorded
+    assert ed.test_sent_at and ed.test_ok_at is None and ed.test_hash == emailhtml.fingerprint(BODY, "Hello", "Worth a look")
     m.update_page.assert_not_called()
 
 
@@ -285,12 +247,6 @@ def test_send_test_refuses_without_test_to(ed, m, settings):
     m.send.assert_not_called()
 
 
-def test_admin_send_at_change_updates_notion(ed, m):
-    new = timezone.now() + timedelta(days=3)
-    ed.send_at = new
-    EditionAdmin(Edition, None).save_model(RequestFactory().post("/"), ed, SimpleNamespace(changed_data=["send_at"]), True)
-    m.update_page.assert_called_once()
-    assert m.update_page.call_args.args == ("p1", {"Send at": {"date": {"start": new.isoformat()}}})
 
 
 def test_postmark_send_email(settings):
@@ -322,11 +278,9 @@ def test_retry_blocked_when_sending_off(ed, m, settings, off):
     fail_a(m)
     sending.send_due()
     m.send.reset_mock()
-    m.update_page.reset_mock()
     setattr(settings, off, False if off == "SEND_ENABLED" else "")
     assert sending.retry_failed(ed) == 0
     m.send.assert_not_called()
-    m.update_page.assert_not_called()
     assert Delivery.objects.get(recipient__email="a@x.com").status == "failed"
 
 
@@ -368,14 +322,12 @@ def test_retry_keeps_original_sent_at(ed, m):
     sending.retry_failed(ed)
     ed.refresh_from_db()
     assert ed.sent_at == first and ed.status == "sent"
-    assert "Sent at" not in last_props(m)
 
 
 def test_claimed_elsewhere_skipped(ed, m):
     Edition.objects.filter(pk=ed.pk).update(status="sending")
     assert sending.send_due() == 0
     m.send.assert_not_called()
-    m.update_page.assert_not_called()
 
 
 @pytest.mark.parametrize("code,exc", [(503, httpx.TransportError), (422, postmark.PostmarkRejected)])
@@ -395,22 +347,11 @@ def test_template_model_per_recipient(ed, m, settings):
     assert a["company_name"] == "C" and a["mailing_address"] == "1 Main St"
     assert a["edition"] == f"{timezone.localtime(ed.send_at):%B %Y}".upper()
     assert a["unsubscribe_url"] == "mailto:matt@x.com?subject=Unsubscribe"
-    assert a["briefing_html"] == b["briefing_html"] and "<p>Hi</p>" in a["briefing_html"]
+    assert a["briefing_html"] == b["briefing_html"] and "<p>Hi " in a["briefing_html"]
 
 
 def test_send_test_refuses_undrafted(ed, m):
-    m.get_blocks.return_value = []
+    Edition.objects.filter(pk=ed.pk).update(body="", status="planning")
     with pytest.raises(CommandError, match="no letter"):
         call_command("send_test", str(ed.pk))
-    m.send.assert_not_called()
-
-
-def test_deleted_edition_never_sent(ed, m):
-    # Notion still serves a trashed page (Status may say Approved); a deleted letter must not go out
-    m.get_page.return_value = {**page(), "in_trash": True}
-    Edition.objects.filter(pk=ed.pk).update(missing_in_notion=True)
-    assert sending.send_due() == 0
-    m.send.assert_not_called()
-    Edition.objects.filter(pk=ed.pk).update(missing_in_notion=False)
-    assert sending.send_due() == 0  # trashed but sync hasn't caught up yet
     m.send.assert_not_called()
