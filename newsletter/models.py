@@ -73,6 +73,10 @@ class Edition(models.Model):
     send_at = models.DateTimeField()
     status = models.CharField(max_length=20, choices=Status.choices, default=Status.DRAFTING)
     articles = models.ManyToManyField(Article, blank=True)
+    body = models.TextField(blank=True)  # the letter Matt edits (clean HTML); html/text below are the send snapshot
+    theme_ideas = models.TextField(blank=True)  # from the weekly collect
+    approved_at = models.DateTimeField(null=True, blank=True)  # set by Approve in the app; cleared by any letter edit
+    send_error = models.TextField(blank=True)
     html = models.TextField(blank=True)
     text = models.TextField(blank=True)
     sent_at = models.DateTimeField(null=True, blank=True)
