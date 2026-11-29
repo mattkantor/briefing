@@ -40,7 +40,7 @@
 
       <div id="write" class="px-8 py-4">
         <textarea id="body-src" hidden>{{ e.body }}</textarea>
-        <div id="editor" class="letter min-h-[28rem] outline-none" data-save="{% url 'app:save' e.pk %}" data-locked="{{ locked|yesno:'1,' }}"></div>
+        <div id="editor" class="letter min-h-[28rem] outline-none" data-save="{% url 'app:save' e.pk %}" data-status="{{ e.status }}" data-locked="{{ locked|yesno:'1,' }}"></div>
       </div>
       <iframe id="preview-frame" title="Email preview" class="hidden h-[80vh] w-full rounded-b-lg border-0" data-src="{% url 'app:preview' e.pk %}"></iframe>
       <div class="flex items-center gap-3 border-t border-line px-8 py-2 text-xs text-muted">
@@ -56,7 +56,7 @@
       <button type="button" role="tab" id="tab-articles" aria-selected="false" class="tab"
               hx-get="{% url 'app:articles' e.pk %}" hx-target="#articles" hx-trigger="click once">Articles</button>
     </div>
-    <div id="pane-check">{% include "app/checklist.html" %}</div>
+    <div id="pane-check" class="flex flex-col gap-4">{% include "app/checklist.html" %}{% include "app/fields.html" %}</div>
     <div id="pane-articles" class="hidden"><div id="articles"><p class="text-sm text-muted">Loading from Notion…</p></div></div>
   </aside>
 </div>

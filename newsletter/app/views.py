@@ -274,11 +274,15 @@ def _checklist(request, e, **extra):
 @require_POST
 def save(request, pk):
     e = get_object_or_404(Edition, pk=pk)
+    loaded = request.POST.get("status")
+    if loaded and loaded != e.status:  # e.g. a draft landed since the page loaded: don't overwrite it
+        return JsonResponse({"error": "the letter changed since this page loaded: reload"}, status=409)
     try:
         workflow.save_letter(e, request.POST.get("body", ""), request.POST.get("subject", ""), request.POST.get("preview", ""))
     except ValueError as ex:
         return JsonResponse({"error": str(ex)}, status=409)
-    return JsonResponse({"saved": timezone.localtime().strftime("%H:%M:%S")})
+    e.refresh_from_db(fields=["status"])
+    return JsonResponse({"saved": timezone.localtime().strftime("%H:%M:%S"), "status": e.status})
 
 
 @staff_member_required

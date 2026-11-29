@@ -9,7 +9,8 @@ from html.parser import HTMLParser
 INLINE = {"strong", "b", "em", "i", "a"}
 BLOCK = {"p", "h2", "h3", "ul", "ol", "li", "blockquote"}
 VOID = {"br", "img"}
-DROP = {"script", "style", "iframe", "object", "embed", "head", "title", "template", "noscript"}  # content too
+DROP = {"script", "style", "iframe", "object", "head", "title", "template", "noscript"}  # content too
+HTML_VOID = {"area", "base", "col", "embed", "hr", "input", "link", "meta", "param", "source", "track", "wbr"}  # no end tag
 SCHEMES = {"a": ("http://", "https://", "mailto:"), "img": ("https://",)}
 
 
@@ -39,7 +40,7 @@ class _Tree(HTMLParser):
             node = None
         parent = self.stack[-1][1]
         if node is None:
-            if tag not in VOID:
+            if tag not in VOID | HTML_VOID:
                 self.stack.append((tag, parent))  # unwrap: children go to the parent
             return
         parent[2].append(node)
@@ -47,6 +48,8 @@ class _Tree(HTMLParser):
             self.stack.append((tag, node))
 
     def handle_startendtag(self, tag, attrs):
+        if tag in DROP:  # <script/>: nothing inside, nothing to skip
+            return
         self.handle_starttag(tag, attrs)
         if tag not in VOID and not self.drop:
             self.handle_endtag(tag)

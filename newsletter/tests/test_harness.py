@@ -300,3 +300,28 @@ def test_planning_skips_deleted_edition(client_, env):
     old = harness.planning_edition(client_)
     Edition.objects.filter(pk=old.pk).update(missing_in_notion=True)
     assert harness.planning_edition(client_).pk != old.pk
+
+
+# --- final review fixes ---
+
+@pytest.mark.parametrize("kw", [dict(raw_json='["x"]'), dict(raw_json='"text"')])
+def test_draft_non_object_json_fails(client_, env, droot, kw):
+    e = harness.planning_edition(client_)
+    env["run"].side_effect = writes(**kw)
+    e = harness.draft_client(client_)
+    assert e.status == "draft_failed" and "letter.json" in e.send_error
+
+
+def test_draft_unexpected_error_does_not_stick(client_, env, droot):
+    harness.planning_edition(client_)
+    with patch("newsletter.harness._read_letter", side_effect=RuntimeError("boom")):
+        e = harness.draft_client(client_)
+    assert e.status == "draft_failed" and "boom" in e.send_error
+
+
+def test_explicit_edition_not_open_is_not_redirected(client_, env):
+    e = harness.planning_edition(client_)
+    Edition.objects.filter(pk=e.pk).update(status="awaiting_approval", body="<p>by hand</p>")
+    assert harness.draft_client(client_, Edition.objects.get(pk=e.pk)) is None
+    env["run"].assert_not_called()
+    assert Edition.objects.count() == 1  # nothing drafted for another month

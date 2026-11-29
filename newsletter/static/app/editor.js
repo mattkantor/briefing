@@ -40,7 +40,8 @@ const editor = new Editor({
 });
 
 // --- autosave ---
-let dirty = false, timer = null, inflight = null;
+let dirty = false, timer = null, inflight = null, stale = false;
+let status = el.dataset.status;  // the server refuses a save if the issue changed status since (e.g. a draft landed)
 
 function countWords() {
   const n = (editor.getText().match(/\S+/g) || []).length;
@@ -48,7 +49,7 @@ function countWords() {
 }
 
 async function save() {
-  if (locked || !dirty) return true;
+  if (locked || stale || !dirty) return !stale;
   clearTimeout(timer);
   dirty = false;
   state.textContent = "Saving…";
@@ -56,11 +57,19 @@ async function save() {
   body.append("body", editor.getHTML());
   body.append("subject", subject.value);
   body.append("preview", preview.value);
+  body.append("status", status);
   try {
     inflight = fetch(el.dataset.save, { method: "POST", body, headers: { "X-CSRFToken": csrf } });
     const r = await inflight;
     const data = await r.json();
+    if (r.status === 409) {  // locked or changed underneath: retrying could overwrite a newer letter
+      stale = true;
+      dirty = true;
+      state.textContent = `Not saved: ${data.error}. Copy your changes, then reload.`;
+      return false;
+    }
     if (!r.ok) throw new Error(data.error || r.statusText);
+    status = data.status;
     state.textContent = `Saved ${data.saved}`;
     htmx.trigger(document.body, "refresh");  // the checklist: an edit unapproves and makes the test stale
     return true;

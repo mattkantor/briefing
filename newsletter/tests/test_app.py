@@ -238,3 +238,21 @@ def test_articles_in_letter_first(web, e):
     with patch("newsletter.app.views.sync.sync_articles"):
         body = web.get(f"/issues/{e.pk}/articles/").content.decode()
     assert body.index("INLETTER") < body.index("NEWONE") and "in the letter" in body
+
+
+def test_fields_form_outside_the_swapped_checklist(web, e):
+    body = web.get(page_url(e)).content.decode()
+    checklist = body[body.index('id="checklist"'):]
+    checklist = checklist[:checklist.index('id="fields"')] if 'id="fields"' in checklist else checklist
+    assert 'name="intro"' not in checklist  # a checklist refresh must not wipe unsaved Intro text
+    assert 'id="fields"' in body and 'name="intro"' in body
+
+
+def test_save_refused_when_status_changed_since_load(web, e):
+    # the editor says which status it loaded; a save from before a draft can't overwrite the new draft
+    Edition.objects.filter(pk=e.pk).update(status="planning", body="")
+    r = web.post(f"/issues/{e.pk}/save/", {"body": "<p>mine</p>", "subject": "S", "preview": "P", "status": "planning"})
+    assert r.status_code == 200 and json.loads(r.content)["status"] == "awaiting_approval"
+    Edition.objects.filter(pk=e.pk).update(body="<p>fresh draft</p>")
+    r = web.post(f"/issues/{e.pk}/save/", {"body": "<p>old</p>", "subject": "S", "preview": "P", "status": "planning"})
+    assert r.status_code == 409 and Edition.objects.get(pk=e.pk).body == "<p>fresh draft</p>"

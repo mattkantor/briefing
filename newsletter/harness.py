@@ -174,6 +174,8 @@ def _read_letter(folder):
         meta = json.loads((folder / "letter.json").read_text())
     except (OSError, ValueError):
         raise ValueError("no valid letter.json")
+    if not isinstance(meta, dict):
+        raise ValueError("letter.json is not an object with subject and preview")
     subject, preview = str(meta.get("subject") or "").strip(), str(meta.get("preview") or "").strip()
     if not subject:
         raise ValueError("Subject is empty in letter.json")
@@ -192,10 +194,12 @@ def draft_client(client, edition=None):
     if not Article.objects.filter(client=client, notion_status="Reviewed", missing_in_notion=False).exists():
         Run.objects.create(kind="draft", client=client, finished=timezone.now(), output="skipped: no Reviewed articles")
         return None
-    if edition and edition.status == Edition.Status.DRAFT_FAILED:
-        edition = edition_for(client, edition.send_at)
-    if not (edition and edition.status == Edition.Status.PLANNING):
+    if edition is None:
         edition = planning_edition(client)
+    elif edition.status == Edition.Status.DRAFT_FAILED:
+        edition = edition_for(client, edition.send_at)
+    elif edition.status != Edition.Status.PLANNING:
+        return None  # Matt wrote or drafted it meanwhile: never draft a different month instead
     if not Edition.objects.filter(pk=edition.pk, status=Edition.Status.PLANNING).update(status=Edition.Status.DRAFTING):
         return edition  # someone else took it
     e = Edition.objects.get(pk=edition.pk)
@@ -209,7 +213,9 @@ def draft_client(client, edition=None):
         if run.exit_code != 0:
             raise ValueError(f"exit {run.exit_code}")
         letter, subject, preview = _read_letter(run.tmp)
-    except ValueError as ex:
+    except Exception as ex:  # anything: an edition left in drafting would be locked with no way out
+        if not isinstance(ex, ValueError):
+            logger.exception("draft failed for edition %s", e.pk)
         Edition.objects.filter(pk=e.pk).update(status=Edition.Status.DRAFT_FAILED, send_error=f"draft failed: {ex}")
         return Edition.objects.get(pk=e.pk)
     finally:

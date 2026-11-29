@@ -45,3 +45,8 @@ def test_fingerprint():
 def test_clean_drop_nested_and_stray_ends():
     assert eh.clean("<object><b>x</b></object><p>ok</p>") == "<p>ok</p>"
     assert eh.clean("<p>a</span>b</p><p>c</p>") == "<p>ab</p><p>c</p>"
+
+
+def test_clean_self_closing_and_void_dropped_tags_keep_the_rest():
+    assert eh.clean("<p>a</p><script/><p>b</p>") == "<p>a</p><p>b</p>"
+    assert eh.clean('<p>a</p><embed src="x"><p>b</p>') == "<p>a</p><p>b</p>"
