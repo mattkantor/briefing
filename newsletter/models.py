@@ -52,7 +52,7 @@ class Article(models.Model):
 
 class Edition(models.Model):
     class Status(models.TextChoices):
-        PLANNING = "planning"  # Notion row exists for Theme / Intro; not drafted yet
+        PLANNING = "planning"  # not drafted yet
         DRAFTING = "drafting"
         DRAFT_FAILED = "draft_failed"
         AWAITING_APPROVAL = "awaiting_approval"
@@ -61,15 +61,12 @@ class Edition(models.Model):
         PARTIAL = "partial"
 
     client = models.ForeignKey(Client, on_delete=models.CASCADE)
-    notion_page_id = models.CharField(max_length=64, unique=True, null=True, blank=True)
-    notion_url = models.URLField(max_length=1000, blank=True)
     title = models.CharField(max_length=500, blank=True)
     subject = models.CharField(max_length=500, blank=True)
     preview_text = models.CharField(max_length=500, blank=True)  # inbox preview line, from Notion
-    theme = models.TextField(blank=True)  # mirror of Notion's Theme / Intro, for the admin dashboard
+    theme = models.TextField(blank=True)
     intro = models.TextField(blank=True)
     signoff = models.TextField(blank=True)  # mirror of Notion's Signoff; Django appends it after the draft
-    notion_status = models.CharField(max_length=50, blank=True)  # Drafting, Draft, Approved, Sent, Failed
     send_at = models.DateTimeField()
     status = models.CharField(max_length=20, choices=Status.choices, default=Status.DRAFTING)
     articles = models.ManyToManyField(Article, blank=True)
@@ -80,12 +77,11 @@ class Edition(models.Model):
     html = models.TextField(blank=True)
     text = models.TextField(blank=True)
     sent_at = models.DateTimeField(null=True, blank=True)
-    # workflow: a test counts only while the email is unchanged since (content_hash is set by sync)
+    # a test counts only while fingerprint(body, subject, preview) still equals test_hash
     test_sent_at = models.DateTimeField(null=True, blank=True)
     test_ok_at = models.DateTimeField(null=True, blank=True)
     test_hash = models.CharField(max_length=64, blank=True)
-    content_hash = models.CharField(max_length=64, blank=True)
-    missing_in_notion = models.BooleanField(default=False)  # page deleted/trashed: never drafted into or sent
+    missing_in_notion = models.BooleanField(default=False)  # hidden: its Notion page was deleted before editions moved to Django
 
     def __str__(self):
         return self.title or f"Edition {self.pk}"
@@ -141,13 +137,6 @@ class Run(models.Model):
     finished = models.DateTimeField(null=True, blank=True)
     exit_code = models.IntegerField(null=True, blank=True)
     output = models.TextField(blank=True)
-
-
-class UnmatchedNotionRow(models.Model):
-    notion_page_id = models.CharField(max_length=64, unique=True)
-    notion_url = models.URLField(max_length=1000, blank=True)
-    title = models.CharField(max_length=500, blank=True)
-    seen_at = models.DateTimeField(default=timezone.now)
 
 
 def next_send_at(client, now):

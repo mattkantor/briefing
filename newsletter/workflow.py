@@ -2,18 +2,14 @@
 
 Steps are worked out from the edition itself, never stored.
 """
-from datetime import timedelta
-
 from django.db.models import Q
 from django.utils import timezone
 
 from . import emailhtml, notion
 from .models import Article, Client, Edition, next_send_at
 
-WINDOW = timedelta(days=7)
 RESETTABLE = ("awaiting_approval", "planning", "draft_failed")
 LOCKED = ("drafting", "sending", "sent", "partial")  # the letter can't be edited
-UNSENT = ("planning", "drafting", "draft_failed", "awaiting_approval", "sending")
 
 
 def _linked(e):
@@ -99,19 +95,6 @@ def issue(client, month):
     return next(iter(eds), None)
 
 
-def dashboard_edition(client, now):
-    """Overdue and unsent first, then sent in the last 7 days, then the earliest upcoming (send_at may be edited)."""
-    eds = Edition.objects.filter(client=client, missing_in_notion=False)
-    return (eds.filter(send_at__lte=now, status__in=UNSENT).exclude(status="planning").order_by("send_at").first()
-            or eds.filter(sent_at__gte=now - WINDOW).order_by("-sent_at").first()
-            or eds.filter(send_at__gt=now, status__in=UNSENT).order_by("send_at", "-id").first()
-            or eds.filter(status="planning").order_by("-id").first())
-
-
-def in_window(e, now):
-    return e.send_at - now <= WINDOW or e.status in ("sent", "partial")
-
-
 def _step(key, label, state, detail=""):
     return {"key": key, "label": label, "state": state, "detail": detail}
 
@@ -165,16 +148,4 @@ def actions(e):
         "unapprove": drafted and bool(e.approved_at),
         "redraft": drafted,
         "repick": e.status in RESETTABLE and (drafted or has_reviewed),
-    }
-
-
-def card(e, now=None):
-    """Everything the checklist card template needs, for the dashboard and the Edition page."""
-    now = now or timezone.now()
-    days = (timezone.localtime(e.send_at).date() - timezone.localdate(now)).days
-    return {
-        "client": e.client, "edition": e, "steps": steps(e, now), "actions": actions(e),
-        "send": timezone.localtime(e.send_at).strftime("%a %b %-d, %H:%M"),
-        "when": "sent" if e.status in ("sent", "partial") else
-                f"{days} days out" if days > 1 else "tomorrow" if days == 1 else "today" if days == 0 else f"{-days} days overdue",
     }

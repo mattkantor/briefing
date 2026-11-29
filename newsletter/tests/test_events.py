@@ -20,7 +20,7 @@ PAYLOAD = [
 
 def make(email, sent_ago, pm="m1"):
     c = Client.objects.get_or_create(name="C")[0]
-    ed = Edition.objects.get_or_create(client=c, notion_page_id="p1", defaults={"send_at": timezone.now()})[0]
+    ed = Edition.objects.get_or_create(client=c, title="E1", defaults={"send_at": timezone.now()})[0]
     r = Recipient.objects.create(client=c, email=email)
     return Delivery.objects.create(edition=ed, recipient=r, status="sent", postmark_id=pm,
                                    sent_at=timezone.now() - sent_ago)

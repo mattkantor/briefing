@@ -1,5 +1,0 @@
-{# a submit button for form_id, posted to the workflow view instead of the form's own action #}
-<button type="submit" form="{{ form_id }}" formaction="{% url 'edition_action' e.pk action %}" formmethod="post" formnovalidate
-        {% if confirm %}onclick="return confirm('{{ confirm|escapejs }}')"{% endif %}
-        class="font-medium inline-flex items-center gap-1 rounded-default justify-center whitespace-nowrap cursor-pointer px-2.5 py-1.5
-               {% if primary %}border border-transparent bg-primary-600 text-white hover:bg-primary-600/80{% else %}border border-base-200 bg-white shadow-xs text-important dark:border-base-700 dark:bg-transparent hover:bg-base-100/80 dark:hover:bg-base-800/80{% endif %}">{{ text }}</button>

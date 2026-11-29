@@ -26,12 +26,8 @@ def env(settings, tmp_path):
     settings.PROJECT_ROOT = tmp_path
     with patch("newsletter.harness.subprocess.run", side_effect=writes()) as run, \
          patch("newsletter.harness.sync_articles"), patch("newsletter.harness.sync_all") as sa, \
-         patch("newsletter.notion.create_page", return_value={"id": "p1", "url": "https://n/p1"}) as cp, \
-         patch("newsletter.notion.update_page") as up, \
-         patch("newsletter.notion.get_blocks", return_value=[{"type": "paragraph"}]) as gb, \
-         patch("newsletter.notion.get_page", return_value={"properties": {}}) as gp, \
-         patch("newsletter.notion.append_blocks") as ab:
-        yield dict(run=run, sync_all=sa, create=cp, update=up, blocks=gb, page=gp, append=ab)
+         patch("newsletter.notion.update_page") as up:
+        yield dict(run=run, sync_all=sa, update=up)
 
 
 def rt(s):
@@ -66,14 +62,12 @@ def test_no_reviewed_skips(client_, env):
     Article.objects.update(notion_status="New")
     assert harness.draft_client(client_) is None
     assert not Edition.objects.exists()
-    env["create"].assert_not_called()
     assert Run.objects.get().output.startswith("skipped")
 
 
 def test_success_sets_awaiting(client_, env):
     e = harness.draft_client(client_)
-    assert e.status == "awaiting_approval" and e.title.startswith("Newsletter · ") and e.notion_page_id is None
-    env["create"].assert_not_called()
+    assert e.status == "awaiting_approval" and e.title.startswith("Newsletter · ")
     env["update"].assert_not_called()
 
 
@@ -174,32 +168,25 @@ def test_theme_articles_window(client_):
 
 
 def test_no_articles_no_theme_run(env, settings):
-    settings.NOTION_NEWSLETTERS_DB = "db"
     c = Client.objects.create(name="Empty")
     assert harness.suggest_themes(c) is None
     env["run"].assert_not_called()
 
 
-def test_collect_survives_theme_failure(client_, env, settings):
-    settings.NOTION_NEWSLETTERS_DB = "db"
-    env["create"].side_effect = RuntimeError("notion down")
-    assert harness.collect().exit_code == 0
+def test_collect_survives_theme_failure(client_, env):
+    with patch("newsletter.harness.planning_edition", side_effect=RuntimeError("boom")):
+        assert harness.collect().exit_code == 0
 
 
 def test_prompt_never_rescans_user_text(settings):
-    p = harness._prompt("draft.md", client="Acme", page_id="p1", theme="{reader_notes}", reader_notes="SECRET")
+    p = harness._prompt("draft.md", client="Acme", theme="{reader_notes}", reader_notes="SECRET")
     assert "{reader_notes}" in p and p.count("SECRET") == 1
 
 
-def test_long_text_split_for_notion():
-    from newsletter import notion
-    assert [len(i["text"]["content"]) for i in notion.text_prop("a" * 4500)["rich_text"]] == [2000, 2000, 500]
-    assert notion.text_prop("")["rich_text"] == [{"text": {"content": ""}}]
 
 
 def test_planning_skips_send_already_drafted(client_, env):
     e = harness.draft_client(client_)  # this month's issue, now awaiting approval
-    env["create"].return_value = {"id": "p2", "url": "https://n/p2"}
     p = harness.planning_edition(client_)
     assert p.pk != e.pk and p.send_at > e.send_at and p.status == "planning"
 
@@ -247,7 +234,6 @@ def test_draft_reads_files_and_builds_body(client_, env, droot):
     assert "Margins" in prompt and "Hi all." in prompt and "Talk soon" in prompt
     assert not list((droot / "data" / "tmp").iterdir())  # run folder removed after reading
     env["update"].assert_not_called()  # no Notion writes for editions
-    env["append"].assert_not_called()
 
 
 @pytest.mark.parametrize("kw,why", [
@@ -271,7 +257,6 @@ def test_edition_for_no_roll_forward(client_, env):
     e = harness.planning_edition(client_)
     assert e.pk != old.pk and e.send_at > timezone.now()
     assert Edition.objects.get(pk=old.pk).send_at.month == 1  # stays in its month
-    env["create"].assert_not_called()
 
 
 def test_edition_for_reuses_failed(client_, env):

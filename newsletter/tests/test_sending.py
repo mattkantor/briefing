@@ -35,9 +35,8 @@ def m(settings):
     settings.FROM_EMAIL = "matt@x.com"
     settings.TEST_TO = "test@x.com"
     with patch("newsletter.notion.update_page") as up, \
-            patch("newsletter.notion.get_page") as gp, patch("newsletter.notion.get_blocks") as gb, \
             patch("newsletter.postmark.send_email", side_effect=lambda to, *a: f"id-{to}") as se:
-        yield type("M", (), dict(update_page=up, send=se, get_page=gp, get_blocks=gb))
+        yield type("M", (), dict(update_page=up, send=se))
 
 
 def recipients(m):
@@ -58,8 +57,6 @@ def test_approved_late_sends(ed, m):
     assert recipients(m) == ["a@x.com", "b@x.com"]
     assert Delivery.objects.filter(edition=ed, status="sent").count() == 2
     assert Delivery.objects.get(edition=ed, recipient__email="a@x.com").postmark_id == "id-a@x.com"
-    m.get_page.assert_not_called()
-    m.get_blocks.assert_not_called()  # no Notion reads for editions
 
 
 def test_send_requires_approved_at(ed, m):

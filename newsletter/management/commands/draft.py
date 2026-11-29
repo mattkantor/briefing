@@ -15,4 +15,4 @@ class Command(BaseCommand):
         if not c:
             raise CommandError(f"No client named {o['client']!r}")
         e = harness.draft_client(c)
-        self.stdout.write(f"draft: {e.status} {e.notion_url}" if e else "draft: skipped (no Reviewed articles)")
+        self.stdout.write(f"draft: {e.status} (edition {e.pk})" if e else "draft: skipped (no Reviewed articles)")

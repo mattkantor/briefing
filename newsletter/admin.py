@@ -2,17 +2,14 @@ from django.contrib import admin, messages
 from django.contrib.auth.admin import GroupAdmin as BaseGroupAdmin
 from django.contrib.auth.admin import UserAdmin as BaseUserAdmin
 from django.contrib.auth.models import Group, User
-from django.template.loader import render_to_string
-from django.urls import reverse
 from django.utils import timezone
 from django.utils.html import format_html
 from unfold.admin import ModelAdmin, TabularInline
 from unfold.decorators import display
 from unfold.forms import AdminPasswordChangeForm, UserChangeForm, UserCreationForm
 
-from . import notion, sending, workflow
-from .models import (Article, Client, Delivery, Edition, Recipient, Run,
-                     UnmatchedNotionRow, next_send_at)
+from . import sending
+from .models import Article, Client, Delivery, Edition, Recipient, Run, next_send_at
 
 EDITION_LABELS = {
     "planning": "info",
@@ -27,10 +24,6 @@ EDITION_LABELS = {
 
 def notion_link(url):
     return format_html('<a href="{}" target="_blank">open ↗</a>', url) if url else "-"
-
-
-def label(text, variant):
-    return render_to_string("unfold/helpers/label.html", {"text": text, "variant": variant})
 
 
 # Users and groups, restyled to match
@@ -114,42 +107,23 @@ class DeliveryInline(TabularInline):
 
 @admin.register(Edition)
 class EditionAdmin(ModelAdmin):
-    list_display = ("title", "client", "send_at", "status_", "notion_status", "notion")
+    """Read-only: editions are written and sent in the app at /."""
+    list_display = ("title", "client", "send_at", "status_", "approved_at", "sent_at")
     list_filter = ("client", "status", "missing_in_notion")
     search_fields = ("title", "subject", "theme")
     inlines = [DeliveryInline]
-    fields = ("client", "title", "subject", "theme", "intro", "signoff", "notion_status", "status", "send_at", "sent_at", "notion_url")
-    change_form_before_template = "admin/edition_workflow.html"  # the dashboard's checklist card, inside the form
-
-    def change_view(self, request, object_id, form_url="", extra_context=None):
-        e = self.get_object(request, object_id)
-        extra_context = {**(extra_context or {}), "cl": workflow.card(e) if e else None}
-        return super().change_view(request, object_id, form_url, extra_context)
+    fields = readonly_fields = ("client", "title", "subject", "preview_text", "status", "send_at", "approved_at",
+                                "sent_at", "send_error", "theme", "intro", "signoff", "body")
 
     @display(description="status", ordering="status", label=EDITION_LABELS)
     def status_(self, o):
         return o.status, o.get_status_display()
 
-    @display(description="notion")
-    def notion(self, o):
-        return notion_link(o.notion_url)
-
-    def get_readonly_fields(self, request, obj=None):
-        ro = [f for f in self.fields if f != "send_at"]
-        if obj and obj.status not in ("planning", "drafting", "awaiting_approval"):
-            ro.append("send_at")
-        return ro
-
     def has_add_permission(self, request):
         return False
 
-    def save_model(self, request, obj, form, change):
-        super().save_model(request, obj, form, change)
-        if "send_at" in form.changed_data and obj.notion_page_id:
-            try:
-                notion.update_page(obj.notion_page_id, {"Send at": notion.date_prop(obj.send_at)})
-            except Exception as e:
-                self.message_user(request, f"Send at saved here but not in Notion: {e}", messages.WARNING)
+    def has_delete_permission(self, request, obj=None):
+        return False
 
     @admin.action(description="Retry failed deliveries")
     def retry_failed_deliveries(self, request, queryset):
@@ -211,59 +185,3 @@ class RunAdmin(ReadOnly, ModelAdmin):
     @display(description="result", label=RUN_LABELS)
     def result(self, o):
         return run_result(o)
-
-
-@admin.register(UnmatchedNotionRow)
-class UnmatchedNotionRowAdmin(ReadOnly, ModelAdmin):
-    list_display = ("title", "notion", "seen_at")
-
-    @display(description="notion")
-    def notion(self, o):
-        return notion_link(o.notion_url)
-
-
-def _ago(dt):
-    return timezone.localtime(dt).strftime("%b %-d, %H:%M") if dt else "-"
-
-
-def _run_cell(run):
-    if not run:
-        return "-"
-    key, text = run_result(run)
-    url = reverse("admin:newsletter_run_change", args=[run.pk])
-    return format_html('<a href="{}">{}</a> <span class="text-subtle">{}</span>', url, label(text, RUN_LABELS[key]), _ago(run.finished or run.started))
-
-
-def _filled(v):
-    return label("Filled", "success") if v.strip() else label("Empty", "info")
-
-
-def dashboard_callback(request, context):
-    """One row per active client: what this month's issue needs from Matt."""
-    now = timezone.now()
-    last_collect = Run.objects.filter(kind="collect").order_by("-started").first()
-    rows, checklists = [], []
-    for c in Client.objects.filter(active=True).order_by("name"):
-        e = workflow.dashboard_edition(c, now)
-        send = e.send_at if e else next_send_at(c, now)
-        if e and workflow.in_window(e, now):
-            checklists.append(workflow.card(e, now))
-        reviewed = c.article_set.filter(notion_status="Reviewed", missing_in_notion=False).count()
-        if e:
-            issue = format_html("{} {}", label(e.get_status_display(), EDITION_LABELS.get(e.status, "info")), notion_link(e.notion_url))
-            theme, intro = _filled(e.theme), _filled(e.intro)
-        else:
-            issue, theme, intro = "-", "-", "-"
-        rows.append([
-            format_html('<a href="{}">{}</a>', reverse("admin:newsletter_client_change", args=[c.pk]), c.name),
-            timezone.localtime(send).strftime("%a %b %-d, %H:%M"),
-            issue, theme, intro, reviewed,
-            _run_cell(Run.objects.filter(kind="draft", client=c).order_by("-started").first()),
-        ])
-    context["clients_table"] = {
-        "headers": ["Client", "Next send", "Issue", "Theme", "Intro", "Reviewed", "Last draft"],
-        "rows": rows,
-    }
-    context["checklists"] = checklists
-    context["last_collect"] = _run_cell(last_collect)
-    return context

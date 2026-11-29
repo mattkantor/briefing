@@ -53,7 +53,6 @@ TEST_TO = os.environ.get("TEST_TO", "")
 FROM_EMAIL = os.environ.get("FROM_EMAIL", "")
 FROM_NAME = os.environ.get("FROM_NAME") or "Matt Kantor"
 NOTION_TOKEN = os.environ.get("NOTION_TOKEN", "")
-NOTION_NEWSLETTERS_DB = os.environ.get("NOTION_NEWSLETTERS_DB", "")
 POSTMARK_SERVER_TOKEN = os.environ.get("POSTMARK_SERVER_TOKEN", "")
 POSTMARK_TEMPLATE = os.environ.get("POSTMARK_TEMPLATE") or "next-version-briefing"  # Postmark template alias
 # same in every letter; filled into the template's header and footer
@@ -144,7 +143,6 @@ DATABASES = {
 UNFOLD = {
     "SITE_TITLE": "Newsletter",
     "SITE_HEADER": "Newsletter",
-    "DASHBOARD_CALLBACK": "newsletter.admin.dashboard_callback",
     # Tailwind blue (accent) on slate (grays)
     "COLORS": {
         "primary": {
