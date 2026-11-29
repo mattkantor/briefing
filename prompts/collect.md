@@ -4,7 +4,7 @@ The project lives in {project_root}, which is your current working directory. Re
 
 Run folder: {tmp}
 
-Use the Notion MCP tools for all reads and writes. Process every client under the NewsBot page (41ec10dcabba809084b8e30f7e6d4dde).
+Use the Notion MCP tools for all reads and writes. {scope}
 
 Rules that always apply:
 - Only add new rows with Status "New". Never edit or delete existing rows.

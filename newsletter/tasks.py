@@ -9,7 +9,7 @@ from django.db.models import Q
 from django.utils import timezone
 from huey import crontab
 from huey.exceptions import TaskLockedException
-from huey.contrib.djhuey import db_periodic_task, db_task, lock_task
+from huey.contrib.djhuey import HUEY, db_periodic_task, db_task, lock_task
 
 from . import events, harness, sending, sync
 from .models import Client, Edition, Run, next_send_at
@@ -34,7 +34,7 @@ def _due(runs, anchor, success):
 
 
 def collect_due(now=None):
-    runs = Run.objects.filter(kind="collect")
+    runs = Run.objects.filter(kind="collect", client__isnull=True)  # one-client runs are extra
     return _due(runs, _anchor(now or timezone.now(), 0), Q(exit_code=0))
 
 
@@ -110,6 +110,21 @@ def draft_edition_task(edition_id):
     except Exception as ex:
         logger.exception("draft now failed for edition %s", e.pk)
         _failed("draft", ex, e.client)
+
+
+@db_task()
+def collect_client_task(client_id):
+    """Collect articles now, for one client. Shares the weekly collect's lock: both write the same databases."""
+    c = Client.objects.get(pk=client_id)
+    try:
+        with HUEY.lock_task("collect"):
+            harness.collect(c)
+    except TaskLockedException:
+        Run.objects.create(kind="collect", client=c, finished=timezone.now(), exit_code=-1,
+                           output="skipped: another collect was running; try again when it finishes")
+    except Exception as ex:
+        logger.exception("collect failed for client %s", c.pk)
+        _failed("collect", ex, c)
 
 
 @db_task()

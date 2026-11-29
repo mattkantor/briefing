@@ -19,7 +19,7 @@ from .sync import sync_all, sync_articles
 logger = logging.getLogger(__name__)
 
 
-PLACEHOLDERS = ("project_root", "client", "shared_articles", "reader_notes", "theme", "intro", "signoff", "articles", "notes")
+PLACEHOLDERS = ("project_root", "client", "shared_articles", "reader_notes", "theme", "intro", "signoff", "articles", "notes", "scope")
 
 
 def _prompt(name, **v):
@@ -156,10 +156,19 @@ def research_profile(client, notes):
     return run
 
 
-def collect():
-    run = run_claude("collect", _prompt("collect.md"))
-    sync_all()
-    for c in Client.objects.filter(active=True):
+def collect(client=None):
+    """The weekly collect for every client, or Collect articles now for one (a new client needn't wait for Monday)."""
+    if client:
+        scope = (f"Process only client {client.name}: its page under the NewsBot page (41ec10dcabba809084b8e30f7e6d4dde). "
+                 "Do not touch any other client.")
+    else:
+        scope = "Process every client under the NewsBot page (41ec10dcabba809084b8e30f7e6d4dde)."
+    run = run_claude("collect", _prompt("collect.md", scope=scope), client)
+    if client:
+        sync_articles(client)
+    else:
+        sync_all()
+    for c in [client] if client else Client.objects.filter(active=True):
         try:
             suggest_themes(c)
         except Exception:

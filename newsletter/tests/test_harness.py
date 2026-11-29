@@ -348,3 +348,15 @@ def test_research_profile_failure_keeps_old_suggestion(client_, env):
     run = harness.research_profile(client_, "")
     client_.refresh_from_db()
     assert run.exit_code == 1 and client_.profile_suggestion == "old"
+
+
+def test_collect_one_client(client_, env):
+    r = harness.collect(client_)
+    p = env["run"].call_args_list[0].kwargs["input"]  # then theme ideas run
+    assert r.client == client_ and "Process only client Acme" in p and "every client" not in p
+    env["sync_all"].assert_not_called()
+
+
+def test_collect_all_says_every_client(env):
+    harness.collect()
+    assert "Process every client" in env["run"].call_args_list[0].kwargs["input"]

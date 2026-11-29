@@ -332,3 +332,25 @@ def test_new_client_saved_when_notion_fails(web, monkeypatch):
     monkeypatch.setattr(profile, "create_page", boom)
     r = web.post("/clients/new/", {"name": "Delta", "send_weekday": 1, "send_time": "09:00", "active": "on"}, follow=True)
     assert Client.objects.filter(name="Delta", notion_page_id="").exists() and "Notion down" in r.content.decode()
+
+
+def test_collect_now_queues_one_client(web, c, monkeypatch):
+    from newsletter import tasks
+    queued = []
+    monkeypatch.setattr(tasks, "collect_client_task", lambda pk: queued.append(pk))
+    c.articles_db_id = "db"
+    c.save()
+    r = web.post(f"/clients/{c.pk}/collect/", follow=True)
+    assert queued == [c.pk] and "Collecting articles" in r.content.decode()
+    assert "Collect articles now" in web.get(f"/clients/{c.pk}/settings/").content.decode()
+
+
+def test_new_articles_db_starts_a_collect(web, c, monkeypatch):
+    from newsletter import profile, tasks
+    queued = []
+    monkeypatch.setattr(tasks, "collect_client_task", lambda pk: queued.append(pk))
+    monkeypatch.setattr(profile, "push", lambda cl: None)
+    monkeypatch.setattr(profile, "create_articles_db", lambda cl, t: "db9")
+    web.post(f"/clients/{c.pk}/settings/", {"name": "Acme", "send_weekday": 1, "send_time": "09:00", "active": "on",
+                                           "notion_page_id": "pg", "profile": "- Topics: Rates"})
+    assert queued == [c.pk]

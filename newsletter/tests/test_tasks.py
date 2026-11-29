@@ -142,3 +142,9 @@ def test_draft_not_due_when_drafted_early():
     assert not tasks.draft_due(c, at(27, 9))
     Edition.objects.filter(pk=e.pk).update(status="planning")  # reset: Friday drafts it again
     assert tasks.draft_due(c, at(27, 9))
+
+
+def test_one_client_collect_is_not_the_weekly_run():
+    c = Client.objects.create(name="New")
+    run("collect", at(23, 8, 5), client=c)
+    assert tasks.collect_due(at(23, 9))

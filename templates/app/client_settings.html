@@ -11,4 +11,12 @@
     <p class="text-xs text-muted">The client's issue goes out on the first {{ form.instance.get_send_weekday_display|default:"chosen weekday" }} of each month at the send time. You can move a single issue on its own page.</p>
     <div><button class="btn btn-primary">{% if new %}Add client{% else %}Save settings{% endif %}</button></div>
   </form>
+  {% if not new and form.instance.articles_db_id %}
+    <form method="post" action="{% url 'app:collect_now' form.instance.pk %}" class="mt-8 flex max-w-xl items-center gap-3 border-t border-line pt-6">
+      {% csrf_token %}
+      <button class="btn shrink-0 whitespace-nowrap">Collect articles now</button>
+      <p class="text-xs text-muted">Runs the Perplexity search for {{ form.instance.name }} only, instead of waiting for Monday.
+        {% if last_collect %}Last run for this client: {{ last_collect.started|date:"M j, g:i a" }}{% if last_collect.finished is None %}, still running{% elif last_collect.exit_code != 0 %}, failed{% endif %}.{% endif %}</p>
+    </form>
+  {% endif %}
 {% endblock %}

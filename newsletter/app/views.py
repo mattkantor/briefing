@@ -135,7 +135,8 @@ def _sync_notion(request, form):
             step = "create the articles database"
             c.articles_db_id = profile.create_articles_db(c, topics)
             c.save(update_fields=["articles_db_id"])
-            done.append("created the articles database")
+            tasks.collect_client_task(c.pk)
+            done.append("created the articles database (collecting its first articles now, about 10 minutes)")
         elif topics:
             step = "add the topics to the Notion categories"
             profile.add_topics(c, topics)
@@ -166,7 +167,8 @@ def client_settings(request, pk):
         _sync_notion(request, form)
         return redirect("app:client_settings", c.pk)
     return render(request, "app/client_settings.html", frame(request, client=c, form=form, tab="settings",
-                                                              profile_box=_profile_box(request, c).content.decode()))
+                                                              profile_box=_profile_box(request, c).content.decode(),
+                                                              last_collect=c.run_set.filter(kind="collect").order_by("-started").first()))
 
 
 def _profile_box(request, c, since=None):
@@ -211,6 +213,18 @@ def profile_discard(request, pk):
     Client.objects.filter(pk=pk).update(profile_suggestion="")
     c.profile_suggestion = ""
     return _profile_box(request, c)
+
+
+@staff_member_required
+@require_POST
+def collect_now(request, pk):
+    c = get_object_or_404(Client, pk=pk)
+    if not c.articles_db_id:
+        messages.error(request, "This client has no articles database yet. Add a Topics line to the profile and save.")
+    else:
+        tasks.collect_client_task(c.pk)
+        messages.success(request, f"Collecting articles for {c.name}. It takes about 10 minutes; new ones show in the issue's Articles tab.")
+    return redirect("app:client_settings", c.pk)
 
 
 # --- recipients ---

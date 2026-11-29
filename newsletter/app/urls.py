@@ -10,6 +10,7 @@ urlpatterns = [
     path("clients/<int:pk>/profile/", views.profile_box, name="profile_box"),
     path("clients/<int:pk>/profile/research/", views.profile_research, name="profile_research"),
     path("clients/<int:pk>/profile/discard/", views.profile_discard, name="profile_discard"),
+    path("clients/<int:pk>/collect/", views.collect_now, name="collect_now"),
     path("clients/<int:pk>/recipients/", views.recipients, name="recipients"),
     path("recipients/<int:pk>/", views.recipient_edit, name="recipient_edit"),
     path("clients/<int:pk>/past/", views.past, name="past"),
