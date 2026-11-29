@@ -374,3 +374,15 @@ def test_render_preview(settings):
         with pytest.raises(postmark.PostmarkRejected, match="bad"):
             postmark.render_preview({})
     postmark._template.cache_clear()
+
+
+def test_greeting_names_each_reader(ed, m):
+    Edition.objects.filter(pk=ed.pk).update(body="<p>Hi {first_name}, quick one.</p><p>More.</p>")
+    Recipient.objects.filter(email="a@x.com").update(name="Jane <Smith>")
+    sending.send_due()
+    models = {c.args[0]: c.args[1] for c in m.send.call_args_list}
+    a, b = models["a@x.com"], models["b@x.com"]
+    assert "Hi Jane, quick one." in a["briefing_html"] and "Hi Jane, quick one." in a["briefing_text"]
+    assert "Hi there, quick one." in b["briefing_html"]  # no name on file
+    ed.refresh_from_db()
+    assert "{first_name}" in ed.html  # the snapshot keeps the token; each send fills it in

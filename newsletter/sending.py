@@ -1,5 +1,7 @@
 import logging
 
+from html import escape
+
 from django.conf import settings
 from django.utils import timezone
 
@@ -9,8 +11,13 @@ from .models import Article, Delivery, Edition
 logger = logging.getLogger(__name__)
 
 
+GREETING = "{first_name}"  # the drafted letter opens "Hi {first_name},"; filled in per reader at send
+
+
 def briefing_model(edition, recipient_name, subject=None):
     """The Briefing template's TemplateModel for one recipient."""
+    # ponytail: first word of the name; an email address (no name on file) gets "there"
+    first = recipient_name.split()[0] if recipient_name.strip() and "@" not in recipient_name else "there"
     return {
         "subject": subject or edition.subject,
         "preview_text": edition.preview_text,
@@ -23,8 +30,8 @@ def briefing_model(edition, recipient_name, subject=None):
         "mailing_address": settings.BRIEFING_MAILING_ADDRESS,
         # transactional stream has no {{{pm:unsubscribe}}}; a reply is the opt-out
         "unsubscribe_url": f"mailto:{settings.FROM_EMAIL}?subject=Unsubscribe",
-        "briefing_html": edition.html,
-        "briefing_text": edition.text,
+        "briefing_html": edition.html.replace(GREETING, escape(first)),
+        "briefing_text": edition.text.replace(GREETING, first),
     }
 
 

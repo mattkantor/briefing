@@ -1,6 +1,6 @@
 # Letter template
 
-The newsletter is a casual note from Matt (see `author.md`) to the leadership of one client company. The reader is a current customer and Matt is their trusted advisor. He is not trying to convert them. The articles show what is happening in the client's market; they make the case on their own. Matt's part is "hey, maybe we should do this": ideas for how the client could run its own business more profitably and efficiently, meaning how its own people do the work, price it, staff it and deliver it. The letter is about the client's own operations, not about new services or offers for its customers. A new technology may come up because it could help the client's customers, but only in a sentence, and the idea it leads to is still about how the client does its own work.
+The newsletter is a casual note from Matt (see `author.md`) to the leadership of one client company. Each leader gets their own copy, so write to one person: "you", never "everyone", "all", "team" or "you all". The reader is a current customer and Matt is their trusted advisor. He is not trying to convert them. The articles show what is happening in the client's market; they make the case on their own. Matt's part is "hey, maybe we should do this": ideas for how the client could run its own business more profitably and efficiently, meaning how its own people do the work, price it, staff it and deliver it. The letter is about the client's own operations, not about new services or offers for its customers. A new technology may come up because it could help the client's customers, but only in a sentence, and the idea it leads to is still about how the client does its own work.
 
 It is not a news digest. Never list the articles one by one with a summary each.
 
@@ -17,7 +17,7 @@ Never bend the theme to squeeze an article in, and never leave an approved artic
 
 **Subject**: the idea or the opportunity, said plainly. Not a headline from an article, and not a warning.
 
-**Welcome**: if Matt wrote it, it is already on the page; skip this. Otherwise two to four sentences, a personal hello from Matt in his voice (from the voice files) that leads into the theme. It reads like the start of an email to people he knows, not a LinkedIn post: no hook line, no one-sentence-per-line layout, no hashtags or calls to action. Facts only from this edition's articles, the Profile and `author.md`. Nothing invented about what Matt has been doing, no selling, no other client named.
+**Welcome**: if Matt wrote it, it is already on the page; skip this. Otherwise it starts with exactly `Hi {first_name},` (Django puts each reader's first name in when it sends), then two to four sentences, a personal hello from Matt in his voice (from the voice files) that leads into the theme. It reads like the start of an email to people he knows, not a LinkedIn post: no hook line, no one-sentence-per-line layout, no hashtags or calls to action. Facts only from this edition's articles, the Profile and `author.md`. Nothing invented about what Matt has been doing, no selling, no other client named.
 
 **Opening**: the first sentence or two after the Welcome, straight in. No warm-up about why the topic matters.
 

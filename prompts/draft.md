@@ -10,6 +10,7 @@ Use the Notion MCP tools to read (you can't write to Notion). Process only clien
 
 Rules that always apply:
 - The letter is a conversational, first-person letter in flowing paragraphs, not a bulleted digest.
+- Each reader gets their own copy: write to one person ("you"), never "everyone", "all" or "team". A Welcome you write starts with exactly `Hi {first_name},`; Django puts in each reader's first name.
 - Never cover a story that a row with Status "Shared" already covers.
 - Never invent facts about the articles, the client or the author.
 - Never name one client in another client's letter, never name an offer or a price.
