@@ -16,7 +16,7 @@ What this letter adds:
 
 ## Form
 - Flowing paragraphs. No bullet points, no numbered lists, no section headings in the body. The one exception is the "other things I saw" list at the bottom, which is a bulleted list of links.
-- 350 to 500 words, not counting the list of links at the bottom.
+- 400 to 650 words (a 3 to 5 minute read), not counting the list of links at the bottom.
 - Link each article inline, on the words that describe it. No "Source" labels. Articles that fit the theme are linked in the body; the rest go in the list at the bottom.
 - At most one bolded phrase, and only if it is the central question.
 
@@ -25,3 +25,7 @@ What this letter adds:
 - Do not state facts about the client's business beyond what is in its Profile. Offer ideas as ideas. If the Profile says where the client stands today, build on it; otherwise don't assume what they do or don't already have.
 - Do not claim results, clients or experience for the author beyond what `author.md` lists.
 - If an article is older than a few weeks, say when it happened.
+- Separate verified facts, vendor claims, Matt's interpretation and hypotheses; the reader should always know which one a sentence is.
+
+## Specific to this client
+- If a paragraph could be sent unchanged to another company, rewrite it for this client using its Profile, or cut it.

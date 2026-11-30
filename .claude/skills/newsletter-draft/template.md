@@ -6,9 +6,9 @@ It is not a news digest. Never list the articles one by one with a summary each.
 
 ## Theme first
 
-Every edition has one theme. If Matt gave one, use it. Otherwise, before writing, look at all the approved articles and pick the theme that the strongest group of them shares. Then sort every approved article into one of two piles:
+Every edition has one theme: one overarching insight, the pattern across the articles, not a review of each one. If Matt gave a theme, use it. Otherwise, before writing, look at all the approved articles and pick the insight that the strongest group of them shares. Then sort every approved article into one of two piles:
 
-- **Fits the theme**: goes in the body, as evidence.
+- **Fits the theme**: goes in the body, as evidence. At most three significant developments in the body; more news doesn't mean more value. If more than three fit, keep the three that carry the insight best and move the rest to the bottom.
 - **Doesn't fit**: goes at the bottom, in the "other things I saw" section.
 
 Never bend the theme to squeeze an article in, and never leave an approved article out: if it isn't in the body, it's at the bottom.
@@ -21,9 +21,9 @@ Never bend the theme to squeeze an article in, and never leave an approved artic
 
 **Opening**: the first sentence or two after the Welcome, straight in. No warm-up about why the topic matters.
 
-**The evidence**: two or three short paragraphs that tell the articles as a connected story. Link each article inline where it is mentioned. Give the concrete facts (who, what, numbers) and let them speak. Do not add commentary about the client being behind, late or at risk.
+**The evidence**: two or three short paragraphs that tell the articles as a connected story, building to the one insight. Link each article inline where it is mentioned. Give the concrete facts (who, what, numbers) and let them speak. Keep the evidence straight: say plainly what is reported fact, what is a vendor's or company's own claim ("Acme says"), what is Matt's reading ("my read is"), and what is a hunch to test ("I'd want to check whether"). Never present a vendor claim or a guess as fact. Do not add commentary about the client being behind, late or at risk.
 
-**What we could do**: the heart of the letter. Two or three concrete ideas for the client's own business: cutting the time or cost of how its team does the work, using its people better, pricing or scoping work so more of it is profitable, removing repeat effort. Each is tied to something in the articles, never a new service, product or offer for its customers, and don't get creative about how it helps its customers. Phrase each as a suggestion ("maybe we can", "what if we", "do you think we could"). "We" here means Matt and the client's team. Small enough to start, specific enough to picture. Build on what the client already does well, using its Profile.
+**What we could do**: the heart of the letter. Two or three concrete ideas for the client's own business: cutting the time or cost of how its team does the work, using its people better, pricing or scoping work so more of it is profitable, removing repeat effort. Each is tied to something in the articles and to the money: revenue, margin, capacity, capital, risk or competitive advantage, said in the client's terms. Each should be something the CEO could reasonably forward to their leadership team with "Can we look into this?": a clear question or a small investigation, not a vague direction. Never a new service, product or offer for its customers, and don't get creative about how it helps its customers. Phrase each as a suggestion ("maybe we can", "what if we", "do you think we could"). "We" here means Matt and the client's team. Small enough to start, specific enough to picture. Build on what the client already does well, using its Profile.
 
 **Close**: one or two sentences. Which idea Matt would start with, and an offer to sketch it or a "tell me what I'm missing". No pitch.
 
