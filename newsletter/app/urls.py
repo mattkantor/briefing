@@ -1,10 +1,14 @@
 from django.urls import path, re_path
 
-from . import views
+from . import accounts, views
 
 app_name = "app"
 urlpatterns = [
     path("", views.home, name="home"),
+    path("login/", accounts.login_view, name="login"),
+    path("login/<uidb64>/<token>/", accounts.login_link, name="login_link"),
+    path("logout/", accounts.logout_view, name="logout"),
+    path("subscribe/", accounts.subscribe, name="subscribe"),
     path("clients/new/", views.client_new, name="client_new"),
     path("clients/<int:pk>/settings/", views.client_settings, name="client_settings"),
     path("clients/<int:pk>/profile/", views.profile_box, name="profile_box"),
@@ -21,6 +25,7 @@ urlpatterns = [
     path("issues/<int:pk>/action/<str:name>/", views.action, name="action"),
     path("issues/<int:pk>/fields/", views.fields, name="fields"),
     path("issues/<int:pk>/articles/", views.articles, name="articles"),
+    path("issues/<int:pk>/read/", views.reader, name="reader"),
     path("issues/<int:pk>/preview/", views.preview, name="preview"),
     path("articles/<int:pk>/tick/", views.tick, name="tick"),
     re_path(r"^(?P<month>\d{4}-\d{2})/(?P<pk>\d+)/start/$", views.start, name="start"),

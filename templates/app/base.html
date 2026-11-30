@@ -71,9 +71,10 @@
   </style>
   {% block head %}{% endblock %}
 </head>
-<body class="min-h-screen bg-desk font-sans text-ink antialiased" hx-headers='{"X-CSRFToken": "{{ csrf_token }}"}'>
+<body class="min-h-screen bg-desk font-sans text-ink antialiased {% block body_class %}{% endblock %}" hx-headers='{"X-CSRFToken": "{{ csrf_token }}"}'>
   <header class="sticky top-0 z-20 flex h-14 items-center gap-4 border-b border-line bg-desk/95 px-4 backdrop-blur md:px-6">
     <a href="/" class="font-serif text-lg font-medium tracking-tight">The Briefing</a>
+    {% if user.is_staff %}
     <form method="get" class="ml-2">
       <label class="sr-only" for="month">Month</label>
       <select id="month" class="rounded-md border border-line bg-paper px-2 py-1 text-sm"
@@ -81,13 +82,20 @@
         {% for value, label in months %}<option value="{{ value }}" {% if value == month_s %}selected{% endif %}>{{ label }}</option>{% endfor %}
       </select>
     </form>
+    {% endif %}
     <nav class="ml-auto flex items-center gap-4 text-sm">
+      {% if user.is_staff %}
       <a href="{% url 'app:activity' %}" class="text-muted hover:text-ink">Activity</a>
       <a href="/admin/" class="text-muted hover:text-ink">Settings</a>
+    {% endif %}
+    {% if user.is_authenticated %}
+      <form method="post" action="{% url 'app:logout' %}">{% csrf_token %}<button class="text-muted hover:text-ink">Sign out</button></form>
+    {% endif %}
     </nav>
   </header>
 
   <div class="flex">
+    {% if user.is_staff %}
     <aside id="nav" class="sticky top-14 hidden h-[calc(100vh-3.5rem)] w-60 shrink-0 flex-col border-r border-line px-3 py-4 md:flex">
       <p class="px-2 pb-2 text-xs text-muted">{{ month|date:"F Y" }}</p>
       <ul class="flex flex-col gap-0.5">
@@ -106,6 +114,7 @@
       </ul>
       <a href="{% url 'app:client_new' %}" class="mt-3 rounded-md px-2 py-2 text-sm text-muted hover:bg-paper/60 hover:text-ink">+ Add a client</a>
     </aside>
+    {% endif %}
 
     <main class="min-w-0 flex-1 px-4 py-6 md:px-8">
       {% if messages %}
@@ -121,6 +130,12 @@
             <a class="tab {% if tab == 'past' %}tab-on{% endif %}" href="{% url 'app:past' client.pk %}?month={{ month_s }}">Past editions</a>
             <a class="tab {% if tab == 'recipients' %}tab-on{% endif %}" href="{% url 'app:recipients' client.pk %}?month={{ month_s }}">Recipients</a>
             <a class="tab {% if tab == 'settings' %}tab-on{% endif %}" href="{% url 'app:client_settings' client.pk %}?month={{ month_s }}">Client settings</a>
+            {% if tab == 'issue' and e %}
+              <div class="mb-1.5 ml-auto flex self-end rounded-md border border-line bg-paper p-0.5 text-sm" aria-label="View">
+                <a href="{% url 'app:issue' month_s client.pk %}" class="rounded px-2.5 py-0.5 {% if reading %}text-muted hover:text-ink{% else %}bg-ink text-paper{% endif %}" {% if not reading %}aria-current="page"{% endif %}>Letter</a>
+                <a href="{% url 'app:reader' e.pk %}" class="rounded px-2.5 py-0.5 {% if reading %}bg-ink text-paper{% else %}text-muted hover:text-ink{% endif %}" {% if reading %}aria-current="page"{% endif %}>Articles</a>
+              </div>
+            {% endif %}
           </nav>
         </div>
       {% endif %}

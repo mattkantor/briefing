@@ -13,10 +13,15 @@ class Client(models.Model):
     send_time = models.TimeField(default=time(9))
     active = models.BooleanField(default=True)
     profile = models.TextField(blank=True, help_text="Who the client is, for Claude and the Grok bot. Copied to the client's Notion page on save.")
+    email_domains = models.CharField(max_length=500, blank=True,
+                                     help_text="Comma-separated, e.g. acme.com. People with these addresses can sign in and join this letter.")
     profile_suggestion = models.TextField(blank=True, help_text="From Research profile; not used until you put it in the profile and save.")
 
     def __str__(self):
         return self.name
+
+    def domains(self):
+        return {d.strip().lstrip("@").lower() for d in self.email_domains.split(",") if d.strip()}
 
 
 class Recipient(models.Model):
