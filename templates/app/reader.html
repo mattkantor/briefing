@@ -1,0 +1,75 @@
+{% extends "app/base.html" %}
+{% block body_class %}focus{% endblock %}
+{% block head %}
+<style>
+  /* wide screens: the row is a headline, its analysis opens in the reading pane instead of inline */
+  @media (min-width: 1024px) {
+    #reader-page .art details > div, #reader-page [data-open-all] { display: none; }
+    #reader-page .art.current { background: var(--color-desk); box-shadow: inset 3px 0 0 var(--color-ink); }
+  }
+  #pane .body { font-size: 1.0625rem; max-width: 68ch; }  /* beats the row's text-sm */
+  #pane .body dt { font-size: .8rem; }
+</style>
+{% endblock %}
+{% block content %}
+<div id="reader-page" class="grid gap-8 lg:grid-cols-[minmax(0,30rem)_minmax(0,1fr)]">
+  <div>{% include "app/articles.html" %}</div>
+  <article id="pane" aria-live="polite"
+           class="hidden rounded-lg border border-line bg-paper px-10 py-8 lg:sticky lg:top-20 lg:block lg:max-h-[calc(100vh-6rem)] lg:overflow-y-auto">
+    <p class="text-sm text-muted">Pick an article on the left.</p>
+  </article>
+</div>
+<script>
+(() => {
+  const wide = matchMedia("(min-width: 1024px)");
+  const list = document.getElementById("art-list"), pane = document.getElementById("pane");
+  let cur = null;  // id of the row shown in the pane
+
+  function show(li) {
+    if (!li) return;
+    cur = li.id;
+    for (const r of list.querySelectorAll("li.art")) r.classList.toggle("current", r === li);
+    const box = li.querySelector("input[type=checkbox]");
+    const meter = li.querySelector(".meter").outerHTML;
+    const title = li.querySelector("summary .font-serif").textContent;
+    const date = li.querySelector("summary .tabular-nums").textContent;
+    const body = li.querySelector("details > div").cloneNode(true);
+    const original = body.querySelector("a[target=_blank]");
+    pane.innerHTML = `
+      <div class="flex items-center gap-3 text-sm text-muted">${meter}<span class="lvl"></span><span class="ml-auto tabular-nums">${date}</span></div>
+      <h2 class="mt-3 font-serif text-3xl leading-tight font-medium tracking-tight"></h2>
+      <div class="mt-5 flex flex-wrap items-center gap-3">
+        ${original ? `<a href="${original.href}" target="_blank" rel="noopener" class="btn btn-primary">Read the original &nearr;</a>` : ""}
+        ${box ? `<button type="button" class="btn" data-pick>${box.checked ? "&check; Picked for this issue" : "Pick for this issue"}</button>`
+              : `<span class="text-sm text-moss">Already used in a sent letter</span>`}
+        <span class="text-xs text-muted">j / k next and previous, x to pick</span>
+      </div>
+      <hr class="my-6 border-line">`;
+    pane.querySelector("h2").textContent = title;
+    pane.querySelector(".lvl").textContent = li.querySelector(".meter").title;
+    body.className = "body flex flex-col gap-4 leading-relaxed";
+    pane.append(body);
+    pane.scrollTop = 0;
+  }
+
+  list.addEventListener("click", (ev) => {
+    const s = ev.target.closest("summary");
+    if (!s || !wide.matches) return;
+    ev.preventDefault();  // no inline open: the pane shows it
+    show(s.closest("li.art"));
+  });
+  list.addEventListener("focusin", (ev) => {  // j/k move focus between headlines
+    if (wide.matches && ev.target.matches("summary")) show(ev.target.closest("li.art"));
+  });
+  pane.addEventListener("click", (ev) => {
+    if (ev.target.closest("[data-pick]")) document.querySelector(`#${cur} input[type=checkbox]`)?.click();
+  });
+  list.addEventListener("htmx:afterSwap", (ev) => {  // a tick swapped the row: refresh the pane's Pick button
+    if (ev.detail.target.id === cur) show(document.getElementById(cur));
+  });
+  const first = [...list.querySelectorAll("li.art")].find((li) => !li.hidden);
+  show(first);
+  if (wide.matches) first?.querySelector("summary").focus({ preventScroll: true });  // so j goes to the second
+})();
+</script>
+{% endblock %}

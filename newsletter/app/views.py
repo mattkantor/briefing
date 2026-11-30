@@ -4,7 +4,7 @@ from datetime import date, datetime, time, timedelta
 
 from django import forms
 from django.contrib import messages
-from django.contrib.admin.views.decorators import staff_member_required
+from django.contrib.admin.views.decorators import staff_member_required as _staff
 from django.db.models import Count, Q
 from django.http import Http404, HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
@@ -17,6 +17,10 @@ from .. import emailhtml, harness, notion, postmark, profile, sending, sync, tas
 from ..models import Article, Client, Delivery, Edition, Recipient, Run, next_send_at
 
 logger = logging.getLogger(__name__)
+
+
+def staff_member_required(view):
+    return _staff(view, login_url="app:login")
 
 SENT = ("sent", "partial")
 
@@ -110,7 +114,7 @@ PROFILE_HINT = """- Industry: …
 class ClientForm(Styled, forms.ModelForm):
     class Meta:
         model = Client
-        fields = ["name", "profile", "send_weekday", "send_time", "notion_page_id", "articles_db_id", "active"]
+        fields = ["name", "profile", "email_domains", "send_weekday", "send_time", "notion_page_id", "articles_db_id", "active"]
         labels = {"notion_page_id": "Notion client page id", "articles_db_id": "Notion articles database id"}
         widgets = {"send_time": forms.TimeInput(attrs={"type": "time"}, format="%H:%M"),
                    "profile": forms.Textarea(attrs={"rows": 14, "placeholder": PROFILE_HINT})}
@@ -467,9 +471,7 @@ ARTICLE_GROUPS = [("letter", "In the letter"), ("high", "High value"), ("medium"
                   ("low", "Low value"), ("none", "Not rated yet"), ("used", "Already used")]
 
 
-@staff_member_required
-def articles(request, pk):
-    e = get_object_or_404(Edition.objects.select_related("client"), pk=pk)
+def _articles(e):
     try:
         sync.sync_articles(e.client)
         error = ""
@@ -486,7 +488,21 @@ def articles(request, pk):
     for a in rows:  # newest first within each group
         groups["letter" if a.link in linked else "used" if a.notion_status == "Shared" else a.impact_level or "none"].append(a)
     groups = [(k, label, groups[k]) for k, label in ARTICLE_GROUPS if groups[k]]
-    return render(request, "app/articles.html", {"e": e, "groups": groups, "linked": linked, "error": error})
+    return {"e": e, "groups": groups, "linked": linked, "error": error}
+
+
+@staff_member_required
+def articles(request, pk):
+    e = get_object_or_404(Edition.objects.select_related("client"), pk=pk)
+    return render(request, "app/articles.html", _articles(e))
+
+
+@staff_member_required
+def reader(request, pk):
+    """The Articles tab on a page of its own: the list on the left, one article's analysis at reading size on the right."""
+    e = get_object_or_404(Edition.objects.select_related("client"), pk=pk)
+    m = timezone.localtime(e.send_at).date().replace(day=1)
+    return render(request, "app/reader.html", frame(request, month=m, client=e.client, tab="issue", reading=True, **_articles(e)))
 
 
 @staff_member_required

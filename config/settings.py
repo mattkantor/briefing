@@ -176,6 +176,9 @@ UNFOLD = {
     },
 }
 
+LOGIN_URL = "app:login"
+PASSWORD_RESET_TIMEOUT = 15 * 60  # emailed sign-in links (they use the password-reset token) last 15 minutes
+
 HUEY = SqliteHuey(filename=str(DATA_DIR / "huey.db"))
 
 AUTH_PASSWORD_VALIDATORS = [

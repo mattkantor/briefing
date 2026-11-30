@@ -1,0 +1,29 @@
+{% extends "app/base.html" %}
+{% block title %}Your letters · The Briefing{% endblock %}
+{% block content %}
+<div class="mx-auto mt-8 max-w-lg rounded-lg border border-line bg-paper px-8 py-8">
+  <h1 class="font-serif text-2xl font-medium tracking-tight">Your letters</h1>
+  <p class="mt-1 text-sm text-muted">Signed in as {{ user.email }}</p>
+  {% if saved %}<p class="mt-4 rounded-md bg-desk px-3 py-2 text-sm text-moss" role="status">Saved.</p>{% endif %}
+  {% if rows %}
+  <form method="post" class="mt-6 flex flex-col gap-5">{% csrf_token %}
+    <label class="flex flex-col gap-1.5">
+      <span class="text-sm font-medium">Your name</span>
+      <input name="name" value="{{ name }}" autocomplete="name" placeholder="First and last name" class="input">
+      <span class="text-xs text-muted">The letter opens with your first name.</span>
+    </label>
+    <fieldset class="flex flex-col gap-2">
+      <legend class="mb-2 text-sm font-medium">Send me the monthly briefing for</legend>
+      {% for c, on in rows %}
+        <label class="flex items-center gap-3 rounded-md border border-line px-3 py-2.5 text-sm">
+          <input type="checkbox" name="client" value="{{ c.pk }}" {% if on %}checked{% endif %}> {{ c.name }}
+        </label>
+      {% endfor %}
+    </fieldset>
+    <button class="btn btn-primary self-start">Save</button>
+  </form>
+  {% else %}
+    <p class="mt-6 text-sm text-muted">There's no letter for your email address yet.</p>
+  {% endif %}
+</div>
+{% endblock %}

@@ -39,6 +39,16 @@ def send_email(to, model):
     return data["MessageID"]
 
 
+def send_plain(to, subject, text):
+    """One plain-text message (no template, no tracking), e.g. a sign-in link."""
+    r = httpx.post(BASE + "/email", headers=_headers(), timeout=30, json={
+        "From": f"{settings.FROM_NAME} <{settings.FROM_EMAIL}>", "To": to, "Subject": subject,
+        "TextBody": text, "MessageStream": "outbound",
+    })
+    if not r.is_success or r.json().get("ErrorCode", 0) != 0:
+        raise PostmarkRejected(f"{r.status_code}: {r.text}")
+
+
 def message_events(message_id):
     r = httpx.get(f"{BASE}/messages/outbound/{message_id}/details", headers=_headers(), timeout=30)
     r.raise_for_status()

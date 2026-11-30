@@ -369,3 +369,13 @@ def test_articles_grouped_by_value(web, e):
     order = [body.index(t) for t in ("High value", "HIGHONE", "Low value", "LOWONE", "Not rated yet", "UNRATED", "Already used", "USEDONE")]
     assert order == sorted(order)
     assert "Medium value" not in body and "Why it matters" in body and "What to do" not in body
+
+
+def test_reader_page(web, e):
+    Article.objects.create(client=e.client, notion_page_id="r1", title="README STORY", link="https://orig.example/x",
+                           notion_status="New", published=timezone.localdate(), impact="Value: High - big\nImpact: Saves money.")
+    with patch("newsletter.app.views.sync.sync_articles"):
+        body = web.get(f"/issues/{e.pk}/read/").content.decode()
+    assert "README STORY" in body and "https://orig.example/x" in body and 'id="pane"' in body
+    with patch("newsletter.app.views.sync.sync_articles"):
+        assert f"/issues/{e.pk}/read/" in web.get(f"/{timezone.localtime(e.send_at):%Y-%m}/{e.client.pk}/").content.decode()
