@@ -58,3 +58,11 @@ def test_recipient_with_deliveries_cannot_be_deleted(client_):
     _, _, r = _delivery(client_)
     with pytest.raises(ProtectedError):
         r.delete()
+
+
+def test_impact_parts():
+    from newsletter.models import Article
+    a = Article(impact="Value: high — cuts cost\nImpact: Saves money.\nAction: None.\n(From the summary only; the article didn't open.)")
+    assert a.impact_parts == {"value": "high — cuts cost", "level": "High", "reason": "cuts cost",
+                              "impact": "Saves money.", "note": "(From the summary only; the article didn't open.)"}
+    assert Article(impact="free text").impact_parts == {}

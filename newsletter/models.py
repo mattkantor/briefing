@@ -52,6 +52,30 @@ class Article(models.Model):
     def __str__(self):
         return self.title
 
+    @property
+    def impact_parts(self):
+        """The Value / Impact / Action lines of `impact` (prompts/impact.md), or {} if it isn't in that shape."""
+        out = {}
+        for line in self.impact.splitlines():
+            key, sep, value = line.partition(":")
+            if sep and key.strip().lower() in ("value", "impact", "action"):
+                out[key.strip().lower()] = value.strip()
+            elif line.strip():
+                out["note"] = line.strip()
+        if "value" not in out:
+            return {}
+        level, _, reason = out["value"].replace("—", "-").partition("-")
+        out["level"], out["reason"] = level.strip().capitalize(), reason.strip()
+        if out.get("action", "").rstrip(".").lower() == "none":
+            del out["action"]
+        return out
+
+    @property
+    def impact_level(self):
+        """high, medium, low, or "" when not rated."""
+        level = self.impact_parts.get("level", "").lower()
+        return level if level in ("high", "medium", "low") else ""
+
 
 class Edition(models.Model):
     class Status(models.TextChoices):

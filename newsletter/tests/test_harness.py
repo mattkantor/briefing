@@ -174,9 +174,30 @@ def test_no_articles_no_theme_run(env, settings):
     env["run"].assert_not_called()
 
 
-def test_collect_survives_theme_failure(client_, env):
+def test_collect_leaves_themes_to_the_impact_review(client_, env):
+    harness.collect()
+    assert env["run"].call_count == 1
+
+
+def test_themes_and_draft_get_the_impact_notes(client_, env):
+    Article.objects.filter(pk=client_.article_set.get().pk).update(link="https://x/t", impact="Value: High - big\nImpact: Saves.")
+    assert "For Acme: Value: High - big Impact: Saves." in harness.theme_articles(client_)
+    harness.draft_client(client_)
+    assert "- T (https://x/t): Value: High - big Impact: Saves." in env["run"].call_args.kwargs["input"]
+
+
+def test_themes_refresh_once_every_article_is_read(client_, env):
+    from datetime import date
+    Article.objects.create(client=client_, notion_page_id="i1", title="X", link="https://x/x", notion_status="Reviewed")
+    env["run"].side_effect = None
+    env["run"].return_value = subprocess.CompletedProcess([], 0, stdout="Value: Low - meh", stderr="")
     with patch("newsletter.harness.planning_edition", side_effect=RuntimeError("boom")):
-        assert harness.collect().exit_code == 0
+        harness.review_articles(client_)  # a theme failure doesn't break the review
+    kinds = list(Run.objects.order_by("id").values_list("kind", flat=True))
+    assert kinds == ["impact"]  # themes crashed before its run; the review still saved
+    assert Article.objects.get(notion_page_id="i1").impact == "Value: Low - meh"
+    harness.review_articles(client_, limit=1)
+    assert Run.objects.count() == 1  # nothing new read: no theme refresh
 
 
 def test_prompt_never_rescans_user_text(settings):
@@ -352,7 +373,7 @@ def test_research_profile_failure_keeps_old_suggestion(client_, env):
 
 def test_collect_one_client(client_, env):
     r = harness.collect(client_)
-    p = env["run"].call_args_list[0].kwargs["input"]  # then theme ideas run
+    p = env["run"].call_args.kwargs["input"]
     assert r.client == client_ and "Process only client Acme" in p and "every client" not in p
     env["sync_all"].assert_not_called()
 
@@ -375,14 +396,16 @@ def test_review_articles_reads_each_with_webfetch_only(client_, env):
     env["run"].side_effect = None
     env["run"].return_value = subprocess.CompletedProcess([], 0, stdout="Value: High - cuts cost\n", stderr="")
     harness.review_articles(client_)
-    assert env["run"].call_count == 1  # fixture's "T" has no link; Shared and stale rows skipped
-    argv, prompt = env["run"].call_args.args[0], env["run"].call_args.kwargs["input"]
+    impact = lambda: Run.objects.filter(kind="impact").count()
+    assert impact() == 1  # fixture's "T" has no link; Shared and stale rows skipped
+    assert Run.objects.filter(kind="themes").count() == 1  # all read: theme ideas refreshed
+    argv, prompt = env["run"].call_args_list[0].args[0], env["run"].call_args_list[0].kwargs["input"]
     assert argv[argv.index("--allowedTools") + 1] == "WebFetch"
     assert "https://x/big" in prompt and "Industry: widgets" in prompt and "Acme" in prompt
     a.refresh_from_db()
     assert a.impact == "Value: High - cuts cost" and a.impact_tries == 1
     harness.review_articles(client_)
-    assert env["run"].call_count == 1  # done once, never again
+    assert impact() == 1 and Run.objects.filter(kind="themes").count() == 1  # done once, never again
 
 
 def test_review_articles_gives_up_after_three_failures(client_, env):
@@ -392,4 +415,4 @@ def test_review_articles_gives_up_after_three_failures(client_, env):
     for _ in range(5):
         harness.review_articles(client_)
     a.refresh_from_db()
-    assert env["run"].call_count == 3 and a.impact == ""
+    assert Run.objects.filter(kind="impact").count() == 3 and a.impact == ""

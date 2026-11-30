@@ -354,3 +354,18 @@ def test_new_articles_db_starts_a_collect(web, c, monkeypatch):
     web.post(f"/clients/{c.pk}/settings/", {"name": "Acme", "send_weekday": 1, "send_time": "09:00", "active": "on",
                                            "notion_page_id": "pg", "profile": "- Topics: Rates"})
     assert queued == [c.pk]
+
+
+def test_articles_grouped_by_value(web, e):
+    today = timezone.localdate()
+    mk = lambda pid, title, impact="", status="New": Article.objects.create(
+        client=e.client, notion_page_id=pid, title=title, notion_status=status, published=today, impact=impact)
+    mk("u", "UNRATED")
+    mk("l", "LOWONE", "Value: Low - meh")
+    mk("h", "HIGHONE", "Value: High - big\nImpact: Saves money.\nAction: None.")
+    mk("s", "USEDONE", "Value: High - big", status="Shared")
+    with patch("newsletter.app.views.sync.sync_articles"):
+        body = web.get(f"/issues/{e.pk}/articles/").content.decode()
+    order = [body.index(t) for t in ("High value", "HIGHONE", "Low value", "LOWONE", "Not rated yet", "UNRATED", "Already used", "USEDONE")]
+    assert order == sorted(order)
+    assert "Medium value" not in body and "Why it matters" in body and "What to do" not in body

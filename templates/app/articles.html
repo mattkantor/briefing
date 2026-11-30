@@ -1,9 +1,94 @@
-<div class="flex flex-col gap-2">
+<div id="art-list" class="flex flex-col gap-4">
   {% if error %}<p class="text-sm text-seal">{{ error }}</p>{% endif %}
-  <p class="text-xs text-muted">Ticked articles go into the next draft. Ticks save to Notion straight away.</p>
-  <ul class="flex flex-col rounded-lg border border-line bg-paper">
-    {% for a in rows %}{% include "app/article_row.html" %}{% empty %}
-      <li class="px-4 py-4 text-sm text-muted">No articles from the last five weeks. The weekly collect adds them on Mondays.</li>
-    {% endfor %}
-  </ul>
+  {% if groups %}
+  <div class="sticky top-14 z-10 -mx-1 flex flex-wrap items-center gap-2 bg-desk/95 px-1 py-2 backdrop-blur">
+    <div role="group" aria-label="Show articles" class="inline-flex flex-wrap rounded-md border border-line bg-paper p-0.5 text-sm">
+      <button type="button" data-show="all" aria-pressed="true" class="show rounded px-2.5 py-1">All <span data-n></span></button>
+      <button type="button" data-show="high" aria-pressed="false" class="show rounded px-2.5 py-1">High <span data-n></span></button>
+      <button type="button" data-show="medium" aria-pressed="false" class="show rounded px-2.5 py-1">Medium <span data-n></span></button>
+      <button type="button" data-show="low" aria-pressed="false" class="show rounded px-2.5 py-1">Low <span data-n></span></button>
+      <button type="button" data-show="picked" aria-pressed="false" class="show rounded px-2.5 py-1">Picked <span data-n></span></button>
+    </div>
+  </div>
+  <div class="-mt-2 flex items-start gap-3 text-xs text-muted">
+    <p>Ticked articles go into the next draft and save to Notion straight away. Keys: j and k to move, Enter to open, x to pick.</p>
+    <button type="button" class="shrink-0 font-medium text-ink underline decoration-ink/30 underline-offset-2 hover:decoration-ink" data-open-all>Open all</button>
+  </div>
+  {% for key, label, rows in groups %}
+    <section data-group="{{ key }}" aria-label="{{ label }}">
+      <h3 class="mb-1.5 flex items-baseline gap-2 px-1 text-sm font-medium text-ink">{{ label }} <span class="text-xs font-normal text-muted" data-count>{{ rows|length }}</span></h3>
+      <ul class="divide-y divide-line rounded-lg border border-line bg-paper">
+        {% for a in rows %}{% include "app/article_row.html" %}{% endfor %}
+      </ul>
+    </section>
+  {% endfor %}
+  {% else %}
+    <p class="rounded-lg border border-line bg-paper px-4 py-4 text-sm text-muted">No articles from the last five weeks. The weekly collect adds them on Mondays.</p>
+  {% endif %}
 </div>
+<script>
+(() => {
+  const list = document.getElementById("art-list");
+  let show = "all";
+  const rows = () => [...list.querySelectorAll("li.art")];
+  const picked = (li) => li.querySelector("input[type=checkbox]")?.checked;
+  const visible = (li) => show === "all" || (show === "picked" ? picked(li) : li.dataset.level === show);
+
+  function apply() {
+    const all = rows();
+    for (const b of list.querySelectorAll("[data-show]")) {
+      const k = b.dataset.show;
+      b.setAttribute("aria-pressed", k === show);
+      b.classList.toggle("bg-ink", k === show); b.classList.toggle("text-paper", k === show);
+      b.querySelector("[data-n]").textContent =
+        all.filter((li) => k === "all" || (k === "picked" ? picked(li) : li.dataset.level === k)).length;
+    }
+    for (const li of all) li.hidden = !visible(li);
+    for (const s of list.querySelectorAll("section[data-group]")) {
+      const n = [...s.querySelectorAll("li.art")].filter((li) => !li.hidden).length;
+      s.hidden = n === 0;
+      s.querySelector("[data-count]").textContent = n;
+    }
+  }
+
+  list.addEventListener("click", (ev) => {
+    const b = ev.target.closest("[data-show]");
+    if (b) { show = b.dataset.show; apply(); return; }
+    const o = ev.target.closest("[data-open-all]");
+    if (o) {
+      const open = o.textContent === "Open all";
+      for (const li of rows()) if (!li.hidden) li.querySelector("details").open = open;
+      o.textContent = open ? "Close all" : "Open all";
+    }
+  });
+  // a tick swaps the row: recount Picked, and keep the keyboard where it was
+  let refocus = null;
+  list.addEventListener("htmx:afterSwap", (ev) => {
+    apply();
+    if (refocus && ev.detail.target.id === refocus) document.querySelector(`#${refocus} summary`)?.focus();
+    refocus = null;
+  });
+
+  // j/k move between headlines, x picks the current one (Enter opens it: that's the summary's own key)
+  if (!window.__articleKeys) {
+    window.__articleKeys = true;
+    document.addEventListener("keydown", (ev) => {
+      const l = document.getElementById("art-list");
+      if (!l || !l.offsetParent || ev.metaKey || ev.ctrlKey || ev.altKey) return;
+      if (ev.target.closest?.("input:not([type=checkbox]), textarea, select, [contenteditable]")) return;
+      const vis = [...l.querySelectorAll("li.art")].filter((li) => !li.hidden);
+      const cur = vis.indexOf(document.activeElement?.closest("li.art"));
+      if (ev.key === "j" || ev.key === "k") {
+        const next = vis[ev.key === "j" ? Math.min(cur + 1, vis.length - 1) : Math.max(cur - 1, 0)];
+        const s = next?.querySelector("summary");
+        if (s) { ev.preventDefault(); s.focus(); s.scrollIntoView({ block: "nearest" }); }
+      } else if (ev.key === "x" && cur >= 0) {
+        ev.preventDefault();
+        refocus = vis[cur].id;
+        vis[cur].querySelector("input[type=checkbox]")?.click();
+      }
+    });
+  }
+  apply();
+})();
+</script>

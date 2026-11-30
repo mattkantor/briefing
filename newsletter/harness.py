@@ -19,7 +19,7 @@ from .sync import sync_all, sync_articles
 logger = logging.getLogger(__name__)
 
 
-PLACEHOLDERS = ("project_root", "client", "shared_articles", "reader_notes", "theme", "intro", "signoff", "articles", "notes", "scope", "profile", "article")
+PLACEHOLDERS = ("project_root", "client", "shared_articles", "reader_notes", "theme", "intro", "signoff", "articles", "notes", "scope", "profile", "article", "article_notes")
 
 
 def _prompt(name, **v):
@@ -107,12 +107,24 @@ def this_month(client, today=None):
         models.Q(notion_status="Reviewed") | models.Q(notion_status="New", published__gte=since))
 
 
+def _note(a):
+    """The article's impact note on one line, or "" when it hasn't been read yet."""
+    return " ".join(line.strip() for line in a.impact.splitlines() if line.strip())
+
+
 def theme_articles(client, today=None):
     rows = this_month(client, today).order_by("published", "id")
     return "\n".join(
         f"- [{a.notion_status}] {a.published or 'no date'} | {a.source} | {a.category} | {a.title}: {a.summary}"
+        + (f"\n  For {client.name}: {_note(a)}" if a.impact else "")
         for a in rows
     )
+
+
+def article_notes(client):
+    """Each Reviewed article's impact note, for the draft: which articles carry the story and what to suggest."""
+    rows = client.article_set.filter(notion_status="Reviewed", missing_in_notion=False).exclude(impact="").order_by("id")
+    return "\n".join(f"- {a.title} ({a.link}): {_note(a)}" for a in rows) or "(none)"
 
 
 def _title(send_at):
@@ -167,8 +179,8 @@ IMPACT_TRIES = 3
 def review_articles(client, limit=20):
     """Impact: Claude reads each of this month's articles in full and says what it's worth to the client's
     leadership. Covers every writer (collect, the Grok bot, by hand) because it runs on Django's synced copy."""
-    rows = (this_month(client).filter(impact="", impact_tries__lt=IMPACT_TRIES).exclude(link="")
-            .order_by("-id")[:limit])  # ponytail: newest 20 per pass; the next pass picks up the rest
+    pending = this_month(client).filter(impact="", impact_tries__lt=IMPACT_TRIES).exclude(link="")
+    rows = list(pending.order_by("-id")[:limit])  # ponytail: newest 20 per pass; the next pass picks up the rest
     for a in rows:
         Article.objects.filter(pk=a.pk).update(impact_tries=models.F("impact_tries") + 1)
         article = f"Title: {a.title}\nSource: {a.source}\nPublished: {a.published or 'no date'}\nLink: {a.link}\nSummary: {a.summary or '(none)'}"
@@ -176,6 +188,12 @@ def review_articles(client, limit=20):
                                            article=article), client)
         if run.exit_code == 0 and run.output.strip():
             Article.objects.filter(pk=a.pk).update(impact=run.output.strip())
+    # theme ideas are built from the notes, so they wait until every new article has one
+    if rows and not pending.exists():
+        try:
+            suggest_themes(client)
+        except Exception:
+            logger.exception("theme ideas failed for client %s (%s)", client.pk, client.name)
 
 
 def collect(client=None):
@@ -190,12 +208,7 @@ def collect(client=None):
         sync_articles(client)
     else:
         sync_all()
-    for c in [client] if client else Client.objects.filter(active=True):
-        try:
-            suggest_themes(c)
-        except Exception:
-            logger.exception("theme ideas failed for client %s (%s)", c.pk, c.name)
-    return run
+    return run  # impact_task reads the new articles, then refreshes the theme ideas
 
 
 def _paragraphs(intro):
@@ -248,6 +261,7 @@ def draft_client(client, edition=None):
     intro, signoff = _paragraphs(e.intro), _paragraphs(e.signoff)
     prompt = _prompt("draft.md", client=client.name,
                      shared_articles=shared_articles(client), reader_notes=reader_notes(client),
+                     article_notes=article_notes(client),
                      theme=e.theme.strip() or "(none)", intro="\n\n".join(intro) or "(none)",
                      signoff="\n\n".join(signoff) or "(none)")
     run = run_claude("draft", prompt, client, keep_tmp=True)

@@ -1,15 +1,39 @@
-<li id="a{{ a.pk }}" class="flex items-start gap-3 border-b border-line px-4 py-3 last:border-0">
-  {% if a.notion_status == "Shared" %}
-    <span class="mt-0.5 text-xs text-moss" title="Used in a sent letter">used</span>
-  {% else %}
-    <input type="checkbox" class="mt-1" aria-label="Use {{ a.title }}" {% if a.notion_status == "Reviewed" %}checked{% endif %}
-           hx-post="{% url 'app:tick' a.pk %}" hx-target="#a{{ a.pk }}" hx-swap="outerHTML">
-  {% endif %}
-  <div class="min-w-0 text-sm">
-    <a href="{{ a.link }}" target="_blank" rel="noopener" class="font-medium hover:underline">{{ a.title|default:a.link }}</a>
-    <p class="text-xs text-muted">{{ a.source }}{% if a.published %}, {{ a.published|date:"M j" }}{% endif %}{% if a.link in linked %}, in the letter{% endif %}</p>
-    {% if a.summary %}<p class="mt-1 text-xs leading-relaxed text-muted">{{ a.summary|truncatechars:220 }}</p>{% endif %}
-    {% if a.impact %}<p class="mt-1 border-l-2 border-line pl-2 text-xs leading-relaxed">{{ a.impact|linebreaksbr }}</p>{% endif %}
-    {% if error %}<p class="mt-1 text-xs text-seal" role="alert">{{ error }}</p>{% endif %}
+{% with i=a.impact_parts lvl=a.impact_level %}
+<li id="a{{ a.pk }}" class="art" data-level="{{ lvl|default:'none' }}">
+  <div class="flex items-start gap-3 px-4 py-2.5">
+    <span class="meter mt-1" data-level="{{ lvl }}" role="img"
+          aria-label="{% if lvl %}{{ lvl|capfirst }} value{% else %}Not rated yet{% endif %}"
+          title="{% if lvl %}{{ lvl|capfirst }} value{% else %}Not rated yet{% endif %}"><i></i><i></i><i></i></span>
+    {% if a.notion_status == "Shared" %}
+      <span class="mt-0.5 w-4 shrink-0 text-xs text-moss" title="Used in a sent letter">used</span>
+    {% else %}
+      <input type="checkbox" class="mt-1 shrink-0" aria-label="Pick {{ a.title }}" {% if a.notion_status == "Reviewed" %}checked{% endif %}
+             hx-post="{% url 'app:tick' a.pk %}" hx-target="#a{{ a.pk }}" hx-swap="outerHTML">
+    {% endif %}
+    <details id="d{{ a.pk }}" hx-preserve class="min-w-0 flex-1">
+      <summary class="flex list-none items-start gap-3 rounded outline-offset-4 focus-visible:outline-2 focus-visible:outline-ink">
+        <span class="min-w-0 flex-1">
+          <span class="block font-serif text-[0.975rem] leading-snug text-ink">{{ a.title|default:a.link }}</span>
+          {% if i.reason %}<span class="reason mt-0.5 line-clamp-2 text-xs leading-snug text-muted">{{ i.reason }}</span>{% endif %}
+        </span>
+        <span class="mt-0.5 shrink-0 text-xs tabular-nums text-muted">{{ a.published|date:"M j" }}</span>
+        <svg class="chev mt-1 size-3.5 shrink-0 text-muted" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true"><path d="M6 3.5 10.5 8 6 12.5"/></svg>
+      </summary>
+      <div class="mt-3 mb-1.5 flex max-w-[68ch] flex-col gap-3 text-sm leading-relaxed">
+        {% if i.reason %}<p class="text-muted">{{ i.reason }}</p>{% endif %}
+        <dl class="flex flex-col gap-2.5">
+          {% if a.summary %}<dt class="-mb-2 text-xs font-medium text-muted">What happened</dt><dd>{{ a.summary }}</dd>{% endif %}
+          {% if i.impact %}<dt class="-mb-2 text-xs font-medium text-muted">Why it matters</dt><dd>{{ i.impact }}</dd>{% endif %}
+          {% if i.action %}<dt class="-mb-2 text-xs font-medium text-muted">What to do</dt><dd>{{ i.action }}</dd>{% endif %}
+        </dl>
+        {% if not i and a.impact %}<p>{{ a.impact|linebreaksbr }}</p>{% endif %}
+        {% if i.note %}<p class="text-xs italic text-muted">{{ i.note }}</p>{% endif %}
+        <p class="text-xs text-muted">
+          {% if a.link %}<a href="{{ a.link }}" target="_blank" rel="noopener" class="font-medium text-ink underline decoration-ink/30 underline-offset-2 hover:decoration-ink">Read the article</a> in {% endif %}{{ a.source|default:"an unnamed source" }}{% if a.category %}, filed under {{ a.category }}{% endif %}{% if a.link in linked %}, in the letter{% endif %}
+        </p>
+      </div>
+    </details>
   </div>
+  {% if error %}<p class="px-4 pb-2 pl-[3.75rem] text-xs text-seal" role="alert">{{ error }}</p>{% endif %}
 </li>
+{% endwith %}

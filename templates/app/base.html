@@ -58,6 +58,16 @@
     .flash-error { animation: flash-error 1.6s ease-out; }
     @keyframes flash-error { from { box-shadow: 0 0 0 4px rgb(138 43 58 / .35); } to { box-shadow: 0 0 0 0 rgb(138 43 58 / 0); } }
     @media (prefers-reduced-motion: reduce) { .spinner, .flash, .flash-error { animation: none; } }
+    /* article value meter: three rising bars, like signal strength */
+    .meter { display: inline-flex; align-items: flex-end; gap: 2px; height: 14px; flex-shrink: 0; }
+    .meter i { width: 4px; border-radius: 1px; background: #d8dde5; }  /* line; tailwind only emits theme vars it uses */
+    .meter i:nth-child(1) { height: 6px; } .meter i:nth-child(2) { height: 10px; } .meter i:nth-child(3) { height: 14px; }
+    .meter[data-level="high"] i, .meter[data-level="medium"] i:nth-child(-n+2), .meter[data-level="low"] i:nth-child(1) { background: #2f6b4f; }  /* moss */
+    .art summary::-webkit-details-marker { display: none; }
+    .art details[open] .chev { transform: rotate(90deg); }
+    .art details[open] .reason { display: none; }
+    .chev { transition: transform .15s ease; }
+    @media (prefers-reduced-motion: reduce) { .chev { transition: none; } }
   </style>
   {% block head %}{% endblock %}
 </head>

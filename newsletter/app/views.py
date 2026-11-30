@@ -463,6 +463,8 @@ def fields(request, pk):
 
 
 ARTICLE_DAYS = 35  # same window as the theme ideas
+ARTICLE_GROUPS = [("letter", "In the letter"), ("high", "High value"), ("medium", "Medium value"),
+                  ("low", "Low value"), ("none", "Not rated yet"), ("used", "Already used")]
 
 
 @staff_member_required
@@ -480,9 +482,11 @@ def articles(request, pk):
             .filter(Q(link__in=linked) | Q(notion_status="Reviewed") | Q(notion_status="New", published__gte=since)
                     | Q(notion_status="Shared", published__gte=since))
             .order_by("-published", "-id"))
-    rank = {"Reviewed": 1, "New": 2, "Shared": 3}  # in the letter, then picked, then the rest
-    rows = sorted(rows, key=lambda a: 0 if a.link in linked else rank.get(a.notion_status, 2))
-    return render(request, "app/articles.html", {"e": e, "rows": rows, "linked": linked, "error": error})
+    groups = {k: [] for k, _ in ARTICLE_GROUPS}
+    for a in rows:  # newest first within each group
+        groups["letter" if a.link in linked else "used" if a.notion_status == "Shared" else a.impact_level or "none"].append(a)
+    groups = [(k, label, groups[k]) for k, label in ARTICLE_GROUPS if groups[k]]
+    return render(request, "app/articles.html", {"e": e, "groups": groups, "linked": linked, "error": error})
 
 
 @staff_member_required

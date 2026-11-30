@@ -36,5 +36,8 @@ Welcome, written by Matt; Django puts it at the top of the letter. If it is "(no
 Sign-off, written by Matt. If it is "(none)", end with the sign-off as the skill says. Otherwise write no sign-off at all: end the letter after the "other things I saw" section (or the Close), and Django appends his words at the very end after you finish. Count his words in the length check.
 {signoff}
 
+What each Reviewed article means for {client}, from an earlier read of the full article (title, link, then Value, Impact and Action). Use these to frame the letter: build the theme and the evidence on the High and Medium value articles, put Low value ones in "other things I saw" unless they clearly support the theme, and ground "What we could do" in the Impact and Action lines. They are notes, not sources: every fact in the letter must still come from the article itself. An article missing here hasn't been read yet; work from the article.
+{article_notes}
+
 Reader notes (use to shape the letter; never mention, quote or describe any reader):
 {reader_notes}
