@@ -145,6 +145,17 @@ def sync_task():
     sync.sync_all()
 
 
+@db_periodic_task(crontab(minute="7,22,37,52"))  # just after each sync
+@_quiet_if_locked
+@lock_task("impact")
+def impact_task():
+    for c in Client.objects.filter(active=True):
+        try:
+            harness.review_articles(c)
+        except Exception:
+            logger.exception("impact review failed for client %s (%s)", c.pk, c.name)
+
+
 @db_periodic_task(crontab(minute="*/5"))
 @_quiet_if_locked
 @lock_task("send")

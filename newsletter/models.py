@@ -46,6 +46,8 @@ class Article(models.Model):
     notion_status = models.CharField(max_length=50, blank=True)  # New, Reviewed, Shared
     last_synced = models.DateTimeField(null=True, blank=True)
     missing_in_notion = models.BooleanField(default=False)
+    impact = models.TextField(blank=True)  # Claude's read of the full article: its value to the client's leadership
+    impact_tries = models.PositiveSmallIntegerField(default=0)
 
     def __str__(self):
         return self.title
@@ -132,6 +134,7 @@ class Run(models.Model):
         DRAFT = "draft"
         THEMES = "themes"
         PROFILE = "profile"
+        IMPACT = "impact"
 
     kind = models.CharField(max_length=10, choices=Kind.choices)
     client = models.ForeignKey(Client, null=True, blank=True, on_delete=models.SET_NULL)

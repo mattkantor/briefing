@@ -9,6 +9,7 @@
     <a href="{{ a.link }}" target="_blank" rel="noopener" class="font-medium hover:underline">{{ a.title|default:a.link }}</a>
     <p class="text-xs text-muted">{{ a.source }}{% if a.published %}, {{ a.published|date:"M j" }}{% endif %}{% if a.link in linked %}, in the letter{% endif %}</p>
     {% if a.summary %}<p class="mt-1 text-xs leading-relaxed text-muted">{{ a.summary|truncatechars:220 }}</p>{% endif %}
+    {% if a.impact %}<p class="mt-1 border-l-2 border-line pl-2 text-xs leading-relaxed">{{ a.impact|linebreaksbr }}</p>{% endif %}
     {% if error %}<p class="mt-1 text-xs text-seal" role="alert">{{ error }}</p>{% endif %}
   </div>
 </li>

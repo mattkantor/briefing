@@ -360,3 +360,36 @@ def test_collect_one_client(client_, env):
 def test_collect_all_says_every_client(env):
     harness.collect()
     assert "Process every client" in env["run"].call_args_list[0].kwargs["input"]
+
+
+# --- impact review ---
+
+def test_review_articles_reads_each_with_webfetch_only(client_, env):
+    Client.objects.filter(pk=client_.pk).update(profile="- Industry: widgets")
+    client_.refresh_from_db()
+    a = Article.objects.create(client=client_, notion_page_id="i1", title="Big news", link="https://x/big",
+                               notion_status="New", published=timezone.localdate())
+    Article.objects.create(client=client_, notion_page_id="i2", title="Used", link="https://x/u", notion_status="Shared")
+    Article.objects.create(client=client_, notion_page_id="i3", title="Stale", link="https://x/s", notion_status="New",
+                           published=timezone.localdate() - timezone.timedelta(days=90))
+    env["run"].side_effect = None
+    env["run"].return_value = subprocess.CompletedProcess([], 0, stdout="Value: High - cuts cost\n", stderr="")
+    harness.review_articles(client_)
+    assert env["run"].call_count == 1  # fixture's "T" has no link; Shared and stale rows skipped
+    argv, prompt = env["run"].call_args.args[0], env["run"].call_args.kwargs["input"]
+    assert argv[argv.index("--allowedTools") + 1] == "WebFetch"
+    assert "https://x/big" in prompt and "Industry: widgets" in prompt and "Acme" in prompt
+    a.refresh_from_db()
+    assert a.impact == "Value: High - cuts cost" and a.impact_tries == 1
+    harness.review_articles(client_)
+    assert env["run"].call_count == 1  # done once, never again
+
+
+def test_review_articles_gives_up_after_three_failures(client_, env):
+    a = Article.objects.create(client=client_, notion_page_id="i1", title="X", link="https://x/x", notion_status="Reviewed")
+    env["run"].side_effect = None
+    env["run"].return_value = subprocess.CompletedProcess([], 1, stdout="", stderr="boom")
+    for _ in range(5):
+        harness.review_articles(client_)
+    a.refresh_from_db()
+    assert env["run"].call_count == 3 and a.impact == ""

@@ -19,7 +19,7 @@ from .sync import sync_all, sync_articles
 logger = logging.getLogger(__name__)
 
 
-PLACEHOLDERS = ("project_root", "client", "shared_articles", "reader_notes", "theme", "intro", "signoff", "articles", "notes", "scope")
+PLACEHOLDERS = ("project_root", "client", "shared_articles", "reader_notes", "theme", "intro", "signoff", "articles", "notes", "scope", "profile", "article")
 
 
 def _prompt(name, **v):
@@ -39,6 +39,8 @@ NOTION_WRITES = {f"mcp__notion__API-{t}" for t in ("patch-block-children", "patc
 
 # profile research only searches and reads the web: no Notion, no files
 PROFILE_TOOLS = ("WebSearch", "WebFetch")
+# the impact review only opens the article's own page
+WEB_ONLY = {"profile": PROFILE_TOOLS, "impact": ("WebFetch",)}
 
 
 def run_claude(kind, prompt, client=None, keep_tmp=False):
@@ -53,7 +55,7 @@ def run_claude(kind, prompt, client=None, keep_tmp=False):
         "claude", "-p", "--no-session-persistence",  # no transcript on disk for other apps (Codex) to import
         "--mcp-config", str(Path(settings.PROJECT_ROOT) / ".mcp.json"),
         "--strict-mcp-config",
-        "--allowedTools", ",".join(PROFILE_TOOLS if kind == "profile" else
+        "--allowedTools", ",".join(WEB_ONLY[kind] if kind in WEB_ONLY else
                                    (t for t in settings.HARNESS_ALLOWED_TOOLS if kind != "draft" or t not in NOTION_WRITES)),
         "--disallowedTools", ",".join(settings.HARNESS_DISALLOWED_TOOLS),
         "--output-format", "text",
@@ -97,13 +99,16 @@ def shared_articles(client):
     return "\n".join(f"- {a.title} ({a.link})" for a in rows) or "(none)"
 
 
-def theme_articles(client, today=None):
+def this_month(client, today=None):
     # ponytail: "this month" = every Reviewed row plus New rows published in the last 35 days;
     # New rows never leave New, so without the date cut they'd pile up forever.
     since = (today or timezone.localdate()) - timedelta(days=35)
-    rows = client.article_set.filter(missing_in_notion=False).filter(
-        models.Q(notion_status="Reviewed") | models.Q(notion_status="New", published__gte=since)
-    ).order_by("published", "id")
+    return client.article_set.filter(missing_in_notion=False).filter(
+        models.Q(notion_status="Reviewed") | models.Q(notion_status="New", published__gte=since))
+
+
+def theme_articles(client, today=None):
+    rows = this_month(client, today).order_by("published", "id")
     return "\n".join(
         f"- [{a.notion_status}] {a.published or 'no date'} | {a.source} | {a.category} | {a.title}: {a.summary}"
         for a in rows
@@ -154,6 +159,23 @@ def research_profile(client, notes):
     if run.exit_code == 0 and run.output.strip():
         Client.objects.filter(pk=client.pk).update(profile_suggestion=run.output.strip())
     return run
+
+
+IMPACT_TRIES = 3
+
+
+def review_articles(client, limit=20):
+    """Impact: Claude reads each of this month's articles in full and says what it's worth to the client's
+    leadership. Covers every writer (collect, the Grok bot, by hand) because it runs on Django's synced copy."""
+    rows = (this_month(client).filter(impact="", impact_tries__lt=IMPACT_TRIES).exclude(link="")
+            .order_by("-id")[:limit])  # ponytail: newest 20 per pass; the next pass picks up the rest
+    for a in rows:
+        Article.objects.filter(pk=a.pk).update(impact_tries=models.F("impact_tries") + 1)
+        article = f"Title: {a.title}\nSource: {a.source}\nPublished: {a.published or 'no date'}\nLink: {a.link}\nSummary: {a.summary or '(none)'}"
+        run = run_claude("impact", _prompt("impact.md", client=client.name, profile=client.profile.strip() or "(none)",
+                                           article=article), client)
+        if run.exit_code == 0 and run.output.strip():
+            Article.objects.filter(pk=a.pk).update(impact=run.output.strip())
 
 
 def collect(client=None):
