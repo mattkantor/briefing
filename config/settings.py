@@ -139,7 +139,10 @@ DATABASES = {
     "default": {
         "ENGINE": "django.db.backends.sqlite3",
         "NAME": DATA_DIR / "db.sqlite3",
-        "OPTIONS": {"timeout": 20, "transaction_mode": "IMMEDIATE"},  # wait out writer locks under 4 worker threads
+        # wait out writer locks under 4 worker threads; WAL lets readers run while one writes
+        # (backup.sh uses sqlite3 .backup, which copies the -wal file's contents too)
+        "OPTIONS": {"timeout": 20, "transaction_mode": "IMMEDIATE",
+                    "init_command": "PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL;"},
     }
 }
 UNFOLD = {

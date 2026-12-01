@@ -186,7 +186,7 @@ def review_articles(client, limit=20):
         article = f"Title: {a.title}\nSource: {a.source}\nPublished: {a.published or 'no date'}\nLink: {a.link}\nSummary: {a.summary or '(none)'}"
         run = run_claude("impact", _prompt("impact.md", client=client.name, profile=client.profile.strip() or "(none)",
                                            article=article), client)
-        if run.exit_code == 0 and run.output.strip():
+        if run.exit_code == 0 and run.output.strip().lower().startswith("value:"):  # not "Execution error": that's a retry
             Article.objects.filter(pk=a.pk).update(impact=run.output.strip())
     # theme ideas are built from the notes, so they wait until every new article has one
     if rows and not pending.exists():

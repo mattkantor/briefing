@@ -22,5 +22,5 @@ Score lower:
 - X posts that merely link to an article already in the list (keep the article)
 
 Balance:
-- No more than 3 items from one publication
+- No more than 5 items from one publication
 - Aim for at least 2 X posts in the top 15 when good ones exist

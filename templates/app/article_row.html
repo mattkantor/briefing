@@ -4,7 +4,8 @@
     <span class="meter mt-1" data-level="{{ lvl }}" role="img"
           aria-label="{% if lvl %}{{ lvl|capfirst }} value{% else %}Not rated yet{% endif %}"
           title="{% if lvl %}{{ lvl|capfirst }} value{% else %}Not rated yet{% endif %}"><i></i><i></i><i></i></span>
-    {% if a.notion_status == "Shared" %}
+    {% if not pick %}
+    {% elif a.notion_status == "Shared" %}
       <span class="mt-0.5 w-4 shrink-0 text-xs text-moss" title="Used in a sent letter">used</span>
     {% else %}
       <input type="checkbox" class="mt-1 shrink-0" aria-label="Pick {{ a.title }}" {% if a.notion_status == "Reviewed" %}checked{% endif %}
@@ -31,6 +32,10 @@
         <p class="text-xs text-muted">
           {% if a.link %}<a href="{{ a.link }}" target="_blank" rel="noopener" class="font-medium text-ink underline decoration-ink/30 underline-offset-2 hover:decoration-ink">Read the article</a> in {% endif %}{{ a.source|default:"an unnamed source" }}{% if a.category %}, filed under {{ a.category }}{% endif %}{% if a.link in linked %}, in the letter{% endif %}
         </p>
+        <label class="flex flex-col gap-1 text-xs font-medium text-muted">Your notes
+          <textarea name="notes" rows="3" class="input font-normal text-ink" hx-post="{% url 'app:article_notes' a.pk %}"
+                    hx-trigger="change" hx-swap="none">{{ a.notes }}</textarea>
+        </label>
       </div>
     </details>
   </div>

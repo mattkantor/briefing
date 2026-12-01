@@ -379,3 +379,14 @@ def test_reader_page(web, e):
     assert "README STORY" in body and "https://orig.example/x" in body and 'id="pane"' in body
     with patch("newsletter.app.views.sync.sync_articles"):
         assert f"/issues/{e.pk}/read/" in web.get(f"/{timezone.localtime(e.send_at):%Y-%m}/{e.client.pk}/").content.decode()
+
+
+def test_articles_tab_without_an_issue(web, c):
+    old = timezone.localdate() - timedelta(days=200)
+    a = Article.objects.create(client=c, notion_page_id="o1", title="OLD KNOWLEDGE", notion_status="Shared", published=old,
+                               impact="Value: High - big")
+    with patch("newsletter.app.views.sync.sync_articles"):
+        body = web.get(f"/clients/{c.pk}/articles/").content.decode()
+    assert "OLD KNOWLEDGE" in body and "High value" in body and "/tick/" not in body and "Your notes" in body
+    assert web.post(f"/articles/{a.pk}/notes/", {"notes": " worth a call "}).status_code == 204
+    assert Article.objects.get(pk=a.pk).notes == "worth a call"

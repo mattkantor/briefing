@@ -471,30 +471,36 @@ ARTICLE_GROUPS = [("letter", "In the letter"), ("high", "High value"), ("medium"
                   ("low", "Low value"), ("none", "Not rated yet"), ("used", "Already used")]
 
 
-def _articles(e):
+def _articles(client, e=None):
+    """With an issue: recent articles to pick for its letter. Without: every article, to read and note (no picking)."""
     try:
-        sync.sync_articles(e.client)
+        sync.sync_articles(client)
         error = ""
     except Exception as ex:
-        logger.exception("article sync failed for client %s", e.client_id)
+        logger.exception("article sync failed for client %s", client.pk)
         error = f"Couldn't refresh from Notion ({type(ex).__name__}); showing the last copy."
-    linked = set(emailhtml.links(e.body))
-    since = timezone.localdate() - timedelta(days=ARTICLE_DAYS)
-    rows = (e.client.article_set.filter(missing_in_notion=False)
-            .filter(Q(link__in=linked) | Q(notion_status="Reviewed") | Q(notion_status="New", published__gte=since)
-                    | Q(notion_status="Shared", published__gte=since))
-            .order_by("-published", "-id"))
+    linked = set(emailhtml.links(e.body)) if e else set()
+    rows = client.article_set.filter(missing_in_notion=False)
+    if e:
+        since = timezone.localdate() - timedelta(days=ARTICLE_DAYS)
+        rows = rows.filter(Q(link__in=linked) | Q(notion_status="Reviewed") | Q(notion_status="New", published__gte=since)
+                           | Q(notion_status="Shared", published__gte=since))
     groups = {k: [] for k, _ in ARTICLE_GROUPS}
-    for a in rows:  # newest first within each group
-        groups["letter" if a.link in linked else "used" if a.notion_status == "Shared" else a.impact_level or "none"].append(a)
+    for a in rows.order_by("-published", "-id"):  # newest first within each group
+        if a.link in linked:
+            groups["letter"].append(a)
+        elif e and a.notion_status == "Shared":
+            groups["used"].append(a)
+        else:
+            groups[a.impact_level or "none"].append(a)
     groups = [(k, label, groups[k]) for k, label in ARTICLE_GROUPS if groups[k]]
-    return {"e": e, "groups": groups, "linked": linked, "error": error}
+    return {"e": e, "groups": groups, "linked": linked, "error": error, "pick": bool(e)}
 
 
 @staff_member_required
 def articles(request, pk):
     e = get_object_or_404(Edition.objects.select_related("client"), pk=pk)
-    return render(request, "app/articles.html", _articles(e))
+    return render(request, "app/articles.html", _articles(e.client, e))
 
 
 @staff_member_required
@@ -502,7 +508,7 @@ def reader(request, pk):
     """The Articles tab on a page of its own: the list on the left, one article's analysis at reading size on the right."""
     e = get_object_or_404(Edition.objects.select_related("client"), pk=pk)
     m = timezone.localtime(e.send_at).date().replace(day=1)
-    return render(request, "app/reader.html", frame(request, month=m, client=e.client, tab="issue", reading=True, **_articles(e)))
+    return render(request, "app/reader.html", frame(request, month=m, client=e.client, tab="issue", reading=True, **_articles(e.client, e)))
 
 
 @staff_member_required
@@ -521,7 +527,21 @@ def tick(request, pk):
         except Exception as ex:
             logger.exception("tick failed for article %s", a.pk)
             error = f"Notion didn't save it ({type(ex).__name__}). Try again."
-    return render(request, "app/article_row.html", {"a": a, "error": error, "linked": set()})
+    return render(request, "app/article_row.html", {"a": a, "error": error, "linked": set(), "pick": True})
+
+
+@staff_member_required
+def library(request, pk):
+    """Every article the client has, whether or not an issue is under way: read, and keep notes."""
+    c = get_object_or_404(Client, pk=pk)
+    return render(request, "app/reader.html", frame(request, client=c, tab="articles", **_articles(c)))
+
+
+@staff_member_required
+@require_POST
+def article_notes(request, pk):
+    Article.objects.filter(pk=pk).update(notes=request.POST.get("notes", "").strip())
+    return HttpResponse(status=204)
 
 
 @staff_member_required

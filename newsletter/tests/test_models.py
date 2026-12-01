@@ -66,3 +66,6 @@ def test_impact_parts():
     assert a.impact_parts == {"value": "high — cuts cost", "level": "High", "reason": "cuts cost",
                               "impact": "Saves money.", "note": "(From the summary only; the article didn't open.)"}
     assert Article(impact="free text").impact_parts == {}
+    for raw in ("Low. Vendor pitch.", "Low – vendor pitch", "Low - vendor pitch", "Low: vendor pitch"):
+        a = Article(impact=f"Value: {raw}\nImpact: x")
+        assert (a.impact_level, a.impact_parts["reason"].lower()) == ("low", "vendor pitch"), raw

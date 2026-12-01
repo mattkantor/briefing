@@ -21,7 +21,7 @@
 </div>
 <script>
 (() => {
-  const wide = matchMedia("(min-width: 1024px)");
+  const wide = matchMedia("(min-width: 1024px)"), PICK = {{ pick|yesno:"true,false" }};
   const list = document.getElementById("art-list"), pane = document.getElementById("pane");
   let cur = null;  // id of the row shown in the pane
 
@@ -40,15 +40,16 @@
       <h2 class="mt-3 font-serif text-3xl leading-tight font-medium tracking-tight"></h2>
       <div class="mt-5 flex flex-wrap items-center gap-3">
         ${original ? `<a href="${original.href}" target="_blank" rel="noopener" class="btn btn-primary">Read the original &nearr;</a>` : ""}
-        ${box ? `<button type="button" class="btn" data-pick>${box.checked ? "&check; Picked for this issue" : "Pick for this issue"}</button>`
+        ${!PICK ? "" : box ? `<button type="button" class="btn" data-pick>${box.checked ? "&check; Picked for this issue" : "Pick for this issue"}</button>`
               : `<span class="text-sm text-moss">Already used in a sent letter</span>`}
-        <span class="text-xs text-muted">j / k next and previous, x to pick</span>
+        <span class="text-xs text-muted">j / k next and previous{% if pick %}, x to pick{% endif %}</span>
       </div>
       <hr class="my-6 border-line">`;
     pane.querySelector("h2").textContent = title;
     pane.querySelector(".lvl").textContent = li.querySelector(".meter").title;
     body.className = "body flex flex-col gap-4 leading-relaxed";
     pane.append(body);
+    htmx.process(body);  // the cloned notes box saves too
     pane.scrollTop = 0;
   }
 
@@ -63,6 +64,10 @@
   });
   pane.addEventListener("click", (ev) => {
     if (ev.target.closest("[data-pick]")) document.querySelector(`#${cur} input[type=checkbox]`)?.click();
+  });
+  pane.addEventListener("input", (ev) => {  // keep the row's copy current, so reopening shows the edit
+    const t = document.querySelector(`#${cur} textarea[name=notes]`);
+    if (t && ev.target.name === "notes") t.value = ev.target.value;
   });
   list.addEventListener("htmx:afterSwap", (ev) => {  // a tick swapped the row: refresh the pane's Pick button
     if (ev.detail.target.id === cur) show(document.getElementById(cur));

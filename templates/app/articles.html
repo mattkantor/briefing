@@ -7,11 +7,11 @@
       <button type="button" data-show="high" aria-pressed="false" class="show rounded px-2.5 py-1">High <span data-n></span></button>
       <button type="button" data-show="medium" aria-pressed="false" class="show rounded px-2.5 py-1">Medium <span data-n></span></button>
       <button type="button" data-show="low" aria-pressed="false" class="show rounded px-2.5 py-1">Low <span data-n></span></button>
-      <button type="button" data-show="picked" aria-pressed="false" class="show rounded px-2.5 py-1">Picked <span data-n></span></button>
+      {% if pick %}<button type="button" data-show="picked" aria-pressed="false" class="show rounded px-2.5 py-1">Picked <span data-n></span></button>{% endif %}
     </div>
   </div>
   <div class="-mt-2 flex items-start gap-3 text-xs text-muted">
-    <p>Ticked articles go into the next draft and save to Notion straight away. Keys: j and k to move, Enter to open, x to pick.</p>
+    <p>{% if pick %}Ticked articles go into the next draft and save to Notion straight away. Keys: j and k to move, Enter to open, x to pick.{% else %}Every article collected for {{ e.client.name|default:client.name }}, to read and note. Notes save when you click away. Keys: j and k to move, Enter to open.{% endif %}</p>
     <button type="button" class="shrink-0 font-medium text-ink underline decoration-ink/30 underline-offset-2 hover:decoration-ink" data-open-all>Open all</button>
   </div>
   {% for key, label, rows in groups %}
@@ -23,7 +23,7 @@
     </section>
   {% endfor %}
   {% else %}
-    <p class="rounded-lg border border-line bg-paper px-4 py-4 text-sm text-muted">No articles from the last five weeks. The weekly collect adds them on Mondays.</p>
+    <p class="rounded-lg border border-line bg-paper px-4 py-4 text-sm text-muted">{% if pick %}No articles from the last five weeks.{% else %}No articles yet.{% endif %} The weekly collect adds them on Mondays.</p>
   {% endif %}
 </div>
 <script>

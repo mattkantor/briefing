@@ -53,6 +53,7 @@ class Article(models.Model):
     missing_in_notion = models.BooleanField(default=False)
     impact = models.TextField(blank=True)  # Claude's read of the full article: its value to the client's leadership
     impact_tries = models.PositiveSmallIntegerField(default=0)
+    notes = models.TextField(blank=True)  # the reader's own notes; app-only, sync leaves it alone
 
     def __str__(self):
         return self.title
@@ -69,8 +70,9 @@ class Article(models.Model):
                 out["note"] = line.strip()
         if "value" not in out:
             return {}
-        level, _, reason = out["value"].replace("—", "-").partition("-")
-        out["level"], out["reason"] = level.strip().capitalize(), reason.strip()
+        # Claude writes "High - why", "High – why", "High — why" or "High. Why": take the first word as the level
+        level, _, reason = out["value"].partition(" ")
+        out["level"], out["reason"] = level.strip(".,:;-–—").capitalize(), reason.strip(" .,:;-–—")
         if out.get("action", "").rstrip(".").lower() == "none":
             del out["action"]
         return out

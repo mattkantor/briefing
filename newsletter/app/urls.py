@@ -17,6 +17,7 @@ urlpatterns = [
     path("clients/<int:pk>/collect/", views.collect_now, name="collect_now"),
     path("clients/<int:pk>/recipients/", views.recipients, name="recipients"),
     path("recipients/<int:pk>/", views.recipient_edit, name="recipient_edit"),
+    path("clients/<int:pk>/articles/", views.library, name="library"),
     path("clients/<int:pk>/past/", views.past, name="past"),
     path("editions/<int:pk>/", views.edition_detail, name="edition"),
     path("activity/", views.activity, name="activity"),
@@ -28,6 +29,7 @@ urlpatterns = [
     path("issues/<int:pk>/read/", views.reader, name="reader"),
     path("issues/<int:pk>/preview/", views.preview, name="preview"),
     path("articles/<int:pk>/tick/", views.tick, name="tick"),
+    path("articles/<int:pk>/notes/", views.article_notes, name="article_notes"),
     re_path(r"^(?P<month>\d{4}-\d{2})/(?P<pk>\d+)/start/$", views.start, name="start"),
     re_path(r"^(?P<month>\d{4}-\d{2})/(?P<pk>\d+)/$", views.issue, name="issue"),
 ]

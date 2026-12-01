@@ -65,3 +65,7 @@ def test_no_hardening_under_debug(load):
 
 def test_sqlite_timeout(load):
     assert load(DEBUG="true").DATABASES["default"]["OPTIONS"]["timeout"] == 20
+
+
+def test_sqlite_wal(load):
+    assert "journal_mode=WAL" in load(DEBUG="true").DATABASES["default"]["OPTIONS"]["init_command"]
